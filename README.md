@@ -143,6 +143,41 @@ After a successful build the OneCryptoBundler plugin automatically produces
 stuart_build -c OneCryptoPkg/DriverBuild.py --skip-packaging TOOL_CHAIN_TAG=CLANGPDB
 ```
 
+## Automated release notes
+
+Each OneCrypto bundle includes `build-metadata.json`, collected from the actual
+build checkout. It records the OneCrypto binary/SBOM version, protocol version,
+OpenSSL and Mbed TLS versions, source commits, and full release tag (empty for
+untagged local/CI builds). OpenSSL backs OneCryptoBin; Mbed TLS backs the bundled
+PEI driver.
+
+After both release variants publish successfully, the build workflow prepends a
+TL;DR and component version table to the existing release body. It checks that
+both variants agree and that the metadata matches the release tag and source
+commit. Reruns replace only the marked automation-owned section, preserving
+manual text and the detailed changelog.
+
+The TL;DR uses GitHub's generated tag-to-tag PR list, prioritizing security,
+breaking changes, dependency updates, and fixes/features. At most five entries
+are shown. Add an optional `## Release note` section to a PR description for a
+short consumer-facing summary; otherwise the PR title is used. Automation,
+file-sync, notes, and question labels excluded by Release Drafter are also
+excluded here. This summary is not a security advisory or a compatibility audit.
+
+To preview on a fork, manually run **Build OneCryptoPkg** on the feature branch
+with a candidate `release_tag` such as `v1.2.3-preview`. This builds the branch,
+not an existing tag, and uploads `release-notes-preview` without creating or
+editing a release. Set `previous_tag` explicitly when testing a maintenance line
+or prerelease series; otherwise GitHub chooses the comparison baseline.
+Published-release events enrich the notes only after the binaries are uploaded.
+The synchronized Mu DevOps Release Drafter files are unchanged.
+
+Run the tooling tests after installing `pip-requirements.txt`:
+
+```bash
+python -m unittest discover -s .github/scripts -p "test_*.py" -v
+```
+
 ## Contributing
 
 Contributions are welcome. Please see [CONTRIBUTING.md](CONTRIBUTING.md) for
