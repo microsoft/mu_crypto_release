@@ -35,6 +35,7 @@
 
 [Sources]
   InternalCryptLib.h
+  Info/CryptOpCapabilityNull.c  # MU_CHANGE
   Hash/CryptMd5.c
   Hash/CryptSha1.c
   Hash/CryptSha256.c
@@ -56,6 +57,9 @@
   Pk/CryptDhNull.c
   Pk/CryptX509Null.c
   Pk/CryptAuthenticodeNull.c
+  Pk/CryptTrustAnchorNull.c # MU_CHANGE
+  Hash/CryptHashAllNull.c # MU_CHANGE
+  Pk/CryptAuthenticodeHashNull.c # MU_CHANGE
   Pk/CryptTsNull.c
   Pk/CryptRsaPss.c
   Pk/CryptRsaPssSignNull.c

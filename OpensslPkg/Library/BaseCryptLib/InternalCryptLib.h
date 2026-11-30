@@ -51,7 +51,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
   @param[out] WrapDataSize Length of ContentInfo structure in bytes.
 
   @retval     TRUE         The operation is finished successfully.
-  @retval     FALSE        The operation is failed due to lack of resources.
+  @retval     FALSE        The input is invalid or resources are unavailable.
 
 **/
 BOOLEAN
@@ -61,6 +61,71 @@ WrapPkcs7Data (
   OUT BOOLEAN      *WrapFlag,
   OUT UINT8        **WrapData,
   OUT UINTN        *WrapDataSize
+  );
+
+/**
+  Verifies a PKCS#7/CMS SignedData structure and, when requested, returns
+  the signer's cryptographically-verified certificate chain in
+  EFI_CERT_STACK form (signer..anchor). The chain is the one OpenSSL built
+  and used during CMS verification. Internal to the OpenSSL BaseCryptLib
+  instance; backs Pkcs7Verify() and is used by AuthenticodeVerifyEx().
+
+  @param[in]   P7Data          PKCS#7/CMS message to verify.
+  @param[in]   P7Length        Length of P7Data.
+  @param[in]   TrustedCert     DER trust anchor.
+  @param[in]   CertLength      Length of TrustedCert.
+  @param[in]   InData          Content to verify.
+  @param[in]   DataLength      Length of InData.
+  @param[out]  SignerChain     Optional EFI_CERT_STACK output; caller frees.
+  @param[out]  SignerChainSize Optional length of SignerChain.
+
+  @retval TRUE   Valid PKCS#7/CMS signed data.
+  @retval FALSE  Invalid PKCS#7/CMS signed data.
+**/
+BOOLEAN
+EFIAPI
+CmsVerify (
+  IN  CONST UINT8  *P7Data,
+  IN  UINTN        P7Length,
+  IN  CONST UINT8  *TrustedCert,
+  IN  UINTN        CertLength,
+  IN  CONST UINT8  *InData,
+  IN  UINTN        DataLength,
+  OUT UINT8        **SignerChain      OPTIONAL,
+  OUT UINTN        *SignerChainSize   OPTIONAL
+  );
+
+/**
+  Get the number of SignerInfo structures in a PKCS#7/CMS SignedData structure.
+
+  @param[in]  P7Data    PKCS#7/CMS message.
+  @param[in]  P7Length  Length of P7Data.
+
+  @retval  >0  Number of SignerInfo structures.
+  @retval  0   Error or no SignerInfo found.
+**/
+UINTN
+EFIAPI
+CmsGetSignerInfoNum (
+  IN  CONST UINT8  *P7Data,
+  IN  UINTN        P7Length
+  );
+
+/**
+  Check whether the provider can use a certificate's public key to verify signatures.
+  This does not verify a signature or establish trust in the certificate.
+
+  @param[in] Cert      DER-encoded X.509 certificate.
+  @param[in] CertSize  Size of Cert in bytes.
+
+  @retval TRUE   The public key is supported for signature verification.
+  @retval FALSE  The certificate or key is invalid, or the key is unsupported.
+**/
+BOOLEAN
+EFIAPI
+X509IsPublicKeySupported (
+  IN CONST UINT8  *Cert,
+  IN UINTN        CertSize
   );
 
 #endif

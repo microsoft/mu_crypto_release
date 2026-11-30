@@ -66,7 +66,7 @@ class CommonPlatform:
             {
                 "Path": "MU_BASECORE",
                 "Url": "https://github.com/microsoft/mu_basecore.git",
-                "Commit": "1fd035c9360b923fdf39e879046031cad491a6e1"
+                "Commit": "01490e7a29b5e29b1f13c469466b1894aa255697"  # MU_CHANGE
             },
             {
                 "Path": "Features/MM_SUPV",
