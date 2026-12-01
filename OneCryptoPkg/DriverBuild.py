@@ -262,7 +262,8 @@ class PlatformBuilder(UefiBuilder, BuildSettingsManager):
             output_zip = Path(self.env.GetValue("BUILD_OUTPUT_BASE")) / ".." / "OneCrypto-Drivers.zip",
             architectures = self.arch,
             toolchain = self.env.GetValue("TOOL_CHAIN_TAG", "CLANGPDB"),
-            targets = self.target
+            targets = self.target,
+            metadata = self.Helper.get_build_metadata(Path(self.ws), self.version)
         )
 
         return 0

@@ -3,6 +3,8 @@ import logging
 import struct
 import uswid
 import lzma
+import re
+import subprocess
 
 from edk2toollib.utility_functions import RunCmd
 from edk2toolext.environment.plugintypes.uefi_helper_plugin import IUefiHelperPlugin
@@ -28,6 +30,42 @@ class SbomInserter(IUefiHelperPlugin):
     def RegisterHelpers(self, obj):
         fp = os.path.abspath(__file__)
         obj.Register("create_sbom", self.create_sbom, fp)
+        obj.Register("get_build_metadata", self.get_build_metadata, fp)
+
+    @staticmethod
+    def get_build_metadata(ws: Path, version: str) -> dict:
+        def commit(path):
+            return subprocess.check_output(
+                ["git", "-C", str(path), "rev-parse", "HEAD"], text=True
+            ).strip()
+
+        def define(text, name, pattern):
+            match = re.search(rf"^\s*#define\s+{name}\s+{pattern}", text, re.MULTILINE)
+            if not match:
+                raise ValueError(f"Missing or invalid {name}")
+            return match.group(1)
+
+        mbedtls = ws / "MbedTlsPkg/Library/MbedTlsLib/mbedtls"
+        mbedtls_header = (mbedtls / "include/mbedtls/build_info.h").read_text()
+        core = ws / "MU_BASECORE"
+        protocol_header = (core / "CryptoPkg/Include/Protocol/OneCrypto.h").read_text()
+        major = define(protocol_header, "ONE_CRYPTO_VERSION_MAJOR", r"(\d+)ULL\b")
+        minor = define(protocol_header, "ONE_CRYPTO_VERSION_MINOR", r"(\d+)ULL\b")
+        return {
+            "release_tag": os.environ.get("ONECRYPTO_RELEASE_TAG", ""),
+            "components": {
+                "OneCrypto": {"version": version, "commit": commit(ws)},
+                "OneCrypto protocol": {"version": f"{major}.{minor}", "commit": commit(core)},
+                "OpenSSL": {
+                    "version": SbomInserter.get_openssl_version(ws),
+                    "commit": commit(ws / "OpensslPkg/Library/OpensslLib/openssl"),
+                },
+                "Mbed TLS": {
+                    "version": define(mbedtls_header, "MBEDTLS_VERSION_STRING", r'"([^"]+)"'),
+                    "commit": commit(mbedtls),
+                },
+            },
+        }
 
     
     @staticmethod    

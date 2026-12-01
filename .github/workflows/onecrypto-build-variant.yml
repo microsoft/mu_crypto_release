@@ -12,6 +12,10 @@ on:
       tool_chain_tag:
         required: true
         type: string
+      release_tag:
+        required: false
+        default: ''
+        type: string
 
 jobs:
   build:
@@ -40,15 +44,23 @@ jobs:
       - name: Update
         run: stuart_update -c OneCryptoPkg/DriverBuild.py
 
+      - name: Test release notes tooling
+        run: python -m unittest discover -s .github/scripts -p "test_*.py" -v
+
       - name: Build OneCryptoPkg (${{ inputs.variant }})
         shell: bash
         env:
-          RAW_VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
+          RAW_VERSION: ${{ inputs.release_tag }}
+          ONECRYPTO_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           # If a release tag is available, strip a leading 'v'/'V' and reduce
           # to a bare X.Y.Z semver core. Otherwise omit --version entirely.
           VERSION_ARG=""
           if [[ -n "$RAW_VERSION" ]]; then
+            if [[ ! "$RAW_VERSION" =~ ^[vV]?[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.+-]+)?$ ]]; then
+              echo "::error::Release tag must begin with a valid X.Y.Z version."
+              exit 1
+            fi
             CLEAN_VERSION=$(echo "$RAW_VERSION" | sed -E 's/^[vV]//' | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || true)
             echo "Raw version:   $RAW_VERSION"
             echo "Clean version: ${CLEAN_VERSION:-<none>}"

@@ -1,4 +1,5 @@
 import hashlib
+import json
 import logging
 import os
 import platform
@@ -25,6 +26,7 @@ class OneCryptoBundler(IUefiHelperPlugin):
         architectures: list[str],
         toolchain: str,
         targets: list[str],
+        metadata: dict | None = None,
     ):
         """
         Create a zip package with the specified files.
@@ -33,7 +35,7 @@ class OneCryptoBundler(IUefiHelperPlugin):
 
         Args:
             output_zip: Full path (including filename) for the output zip file (e.g., "C:/OneCrypto.zip")
-            version: Version string (e.g., "1.0.0" becomes "v1_0_0")
+            metadata: Component versions and source commits collected from the build workspace
             architectures: List of architectures to include (X64, AARCH64), or None for all available
             toolchain: Toolchain used (e.g., VS2022, GCC5)
             targets: List of build targets (DEBUG, RELEASE), or None for default
@@ -44,9 +46,13 @@ class OneCryptoBundler(IUefiHelperPlugin):
         logging.info(f"Creating package: {output_zip.resolve()}:")
         logging.info(f"  Targets: {', '.join(targets)}")
         logging.info(f"  Architectures: {', '.join(architectures)}")
+        if metadata is None:
+            logging.warning("No build metadata supplied; this standalone bundle is not release-ready")
         
         # Create the zip file. 'w' mode will overwrite if it already exists
         with zipfile.ZipFile(output_zip, 'w', zipfile.ZIP_DEFLATED) as zipf:
+            if metadata is not None:
+                zipf.writestr("build-metadata.json", json.dumps(metadata, indent=2) + "\n")
             for target in targets:
                 for arch in architectures:
                     zip_bundle(workspace, target, arch, toolchain, zipf)

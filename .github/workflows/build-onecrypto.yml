@@ -10,6 +10,16 @@ name: Build OneCryptoPkg
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Candidate release tag (preview only; does not create a tag or release)
+        default: v0.0.0-preview
+        required: true
+        type: string
+      previous_tag:
+        description: Previous release tag for the comparison (blank uses GitHub's default)
+        required: false
+        type: string
   pull_request:
   push:
     branches:
@@ -32,6 +42,7 @@ jobs:
       variant: ${{ matrix.variant }}
       bld_flags: ${{ matrix.bld_flags }}
       tool_chain_tag: ${{ vars.TOOL_CHAIN_TAG || 'CLANGPDB' }}
+      release_tag: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag || '' }}
 
   publish:
     needs: build
@@ -48,3 +59,37 @@ jobs:
       publish_name: ${{ matrix.publish_name }}
     permissions:
       contents: write
+
+  release-notes:
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: OneCrypto-*
+          path: bundles
+      - name: Render release notes (manual runs are preview only)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}
+          PREVIOUS_TAG: ${{ inputs.previous_tag }}
+        shell: bash
+        run: |
+          ARGS=()
+          if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
+            ARGS+=(--publish)
+          fi
+          python .github/scripts/release_notes.py \
+            --metadata bundles/OneCrypto-Accelerated/build-metadata.json bundles/OneCrypto-NonAccelerated/build-metadata.json \
+            --tag "$RELEASE_TAG" --commit "$GITHUB_SHA" --previous-tag "$PREVIOUS_TAG" \
+            --output release-notes.md "${ARGS[@]}"
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload notes preview
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-notes-preview
+          path: release-notes.md
