@@ -138,6 +138,13 @@ class SbomInserter(IUefiHelperPlugin):
             f"Target: {sbom_data['TARGET']}",
             f"Toolchain: {sbom_data['TOOL_CHAIN_TAG']}",
         ])
+        openssl_component = next(component for component in container if component.product == "OpenSSL")
+        openssl_package = next(pkg for pkg in document["packages"]
+                               if pkg["SPDXID"] == f"SPDXRef-{openssl_component.tag_id}")
+        openssl_package["sourceInfo"] = (
+            f"Revision: {openssl_component.colloquial_version}\n"
+            f"Branch: {SbomInserter.get_openssl_branch(ws)}"
+        )
         b = json.dumps(document, indent=2, ensure_ascii=False).encode("utf-8")
         
         compressed = lzma.compress(b)
@@ -273,6 +280,19 @@ class SbomInserter(IUefiHelperPlugin):
         """Reads the OpenSSL commit SHA from the git submodule."""
         submodule = ws / "OpensslPkg" / "Library" / "OpensslLib" / "openssl"
         return SbomInserter.get_commit_sha(submodule)
+
+    @staticmethod
+    def get_openssl_branch(ws: Path) -> str:
+        """Report detached checkouts without guessing a branch from containing refs."""
+        submodule = ws / "OpensslPkg" / "Library" / "OpensslLib" / "openssl"
+        result = subprocess.run(
+            ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
+            cwd=submodule, capture_output=True, text=True,
+        )
+        if result.returncode == 1:
+            return "NOASSERTION"
+        result.check_returncode()
+        return result.stdout.strip()
 
     @staticmethod
     def build_one_crypto_component(ws: Path, lookup: dict, compiler: uswid.uSwidLink) -> tuple[uswid.uSwidComponent, uswid.uSwidLink]:

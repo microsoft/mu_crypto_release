@@ -108,6 +108,8 @@ class SbomInserterTests(unittest.TestCase):
                 with patch.object(SbomInserter, "get_commit_sha", return_value="actual-git-sha"), patch.object(
                     SbomInserter, "get_openssl_version", return_value="4.0.0"
                 ), patch.object(SbomInserter, "get_openssl_sha", return_value="openssl-sha"), patch.object(
+                    SbomInserter, "get_openssl_branch", return_value="openssl-3.5"
+                ), patch.object(
                     SbomInserter, "write_sbom_section"
                 ) as insert:
                     SbomInserter.create_sbom(Path(tmp), efi, data)
@@ -125,12 +127,29 @@ class SbomInserterTests(unittest.TestCase):
                 self.assertEqual(package["licenseDeclared"], "BSD-2-Clause-Patent")
                 self.assertEqual(openssl["originator"], "Organization: The OpenSSL Project")
                 self.assertEqual(openssl["licenseDeclared"], "Apache-2.0")
+                self.assertEqual(openssl["sourceInfo"], "Revision: openssl-sha\nBranch: openssl-3.5")
                 self.assertNotIn("summary", openssl)
                 self.assertIn("Revision: actual-git-sha", package["sourceInfo"])
                 self.assertIn("Release tag: v2.0.0-OneCrypto-PQC-Beta5", package["sourceInfo"])
                 self.assertIn("Target: RELEASE", package["sourceInfo"])
                 creators = ["Tool: uSWID"] + ([] if supplier == "NOASSERTION" else [supplier])
                 self.assertEqual(document["creationInfo"]["creators"], creators)
+
+    def test_openssl_branch_handles_detached_checkout_and_git_errors(self):
+        for returncode, output, expected in (
+            (0, "openssl-3.5\n", "openssl-3.5"),
+            (1, "", "NOASSERTION"),
+        ):
+            with self.subTest(returncode=returncode), patch(
+                "SbomInserter.subprocess.run",
+                return_value=subprocess.CompletedProcess(["git"], returncode, stdout=output),
+            ):
+                self.assertEqual(SbomInserter.get_openssl_branch(Path(".")), expected)
+        with patch(
+            "SbomInserter.subprocess.run",
+            return_value=subprocess.CompletedProcess(["git"], 128, stderr="not a repository"),
+        ), self.assertRaises(subprocess.CalledProcessError):
+            SbomInserter.get_openssl_branch(Path("."))
 
     def test_insertion_failure_propagates_and_cleans_up(self):
         with tempfile.TemporaryDirectory() as tmp:
