@@ -167,12 +167,18 @@ class PlatformBuilder(UefiBuilder, BuildSettingsManager):
                                help="skip OneCrypto packaging after build")
         parserObj.add_argument("--version", dest="version", default="0.0.0", type=str,
                                help="The version of OneCryptoPkg to use for the SBOM. Default is 0.0.0")
+        parserObj.add_argument("--release-channel", choices=("development", "beta", "stable"),
+                               default="development", help="SBOM release channel (default: development)")
+        parserObj.add_argument("--release-tag", default="",
+                               help="Original release tag to retain in the SBOM")
 
     def RetrieveCommandLineOptions(self, args):
         self.target = list(set(args.target)) if args.target else list(CommonPlatform.TargetsSupported)
         self.arch = args.arch if args.arch else list(CommonPlatform.ArchSupported)
         self.skip_packaging = args.skip_packaging
         self.version = args.version
+        self.release_channel = args.release_channel
+        self.release_tag = args.release_tag
 
     def GetWorkspaceRoot(self):
         ''' get WorkspacePath '''
@@ -271,9 +277,12 @@ class PlatformBuilder(UefiBuilder, BuildSettingsManager):
         """Generates an SBOM for each of the OneCryptoBin drivers that were built.
         
         The SBOM is generated and both inserted directly into the driver binary (in the.sbom section) and also written
-        out to a separate SPDX XML file in the build output directory.
+        out to a separate SPDX JSON file in the build output directory.
         """
         toolchain = self.env.GetValue("TOOL_CHAIN_TAG", "CLANGPDB")
+        build_metadata = self.Helper.get_sbom_build_metadata(
+            Path(self.ws), self.release_channel, self.release_tag
+        )
 
         for arch in self.arch:
             for target in self.target:
@@ -302,7 +311,8 @@ class PlatformBuilder(UefiBuilder, BuildSettingsManager):
                                 "GUID": guid,
                                 "EFI_NAME": efi_name,
                                 "VERSION": self.version,
-                                "TOOL_CHAIN_TAG": toolchain
+                                "TOOL_CHAIN_TAG": toolchain,
+                                "BUILD_METADATA": build_metadata
                             }
                         )
 
