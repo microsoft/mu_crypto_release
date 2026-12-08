@@ -61,14 +61,61 @@ Invalid explicit URLs fail the build rather than silently losing provenance.
 The release workflow accepts the same override through the repository
 Actions variable `OPENSSL_SOURCE_REPOSITORY`; leave it unset for normal builds.
 
-For example, the experimental composite OpenSSL pin in the Flickdm
-`test/openssl-composite-reduced` branch comes from
-`EntrustCorporation/openssl` at `7b138818fb3e62e975e6866f34fdfa7ee9558503`,
-although its `.gitmodules` URL still points to `openssl/openssl`. Build that
-source with `--openssl-source-repository https://github.com/EntrustCorporation/openssl`.
-A detached checkout still records `Branch: NOASSERTION`; the exact commit
-identifies the fork snapshot. This does not change upstream OpenSSL authorship
-or assert that the snapshot is an official OpenSSL release.
+### Source information field reference
+
+The following labels are OneCrypto conventions within SPDX's free-text
+`sourceInfo` field, not separate standardized SPDX fields. `NOASSERTION`
+means the value is unavailable or not asserted.
+
+| Package | Field | Meaning |
+|---------|-------|---------|
+| Both | `Repository` | Source repository recorded for the build |
+| Both | `Revision` | Exact checked-out Git commit |
+| OneCrypto | `Tracked changes` | Whether tracked files or submodules have local changes; excludes untracked files |
+| OneCrypto | `Release tag` | Original release tag, when supplied |
+| OneCrypto | `Build URL` | GitHub Actions run URL, when available |
+| OneCrypto | `EFI` | Binary described by this SBOM |
+| OneCrypto | `Architecture` | Target CPU architecture |
+| OneCrypto | `Target` | Compiler configuration: `DEBUG` or `RELEASE`, not release channel |
+| OneCrypto | `Toolchain` | Selected build toolchain |
+| OpenSSL | `Repository basis` | Whether `Repository` came from configured origin or an explicit build argument |
+| OpenSSL | `Configured origin` | OpenSSL checkout's Git origin |
+| OpenSSL | `Declared repository` | OpenSSL URL declared in `.gitmodules` |
+| OpenSSL | `Branch` | Checked-out branch; `NOASSERTION` for detached HEAD |
+
+### Edge case: fetching fork code without updating origin
+
+Normal builds detect the configured OpenSSL origin automatically; no source
+override is needed when it points to the intended fork. When changing the
+submodule URL in `.gitmodules`, also synchronize the checkout configuration
+with `git submodule sync` and ensure the submodule's origin uses that URL.
+
+However, these illustrative commands, run inside the OpenSSL submodule,
+check out fork code without changing origin or `.gitmodules`:
+
+```shell
+git fetch https://github.com/Contoso/openssl.git some-branch
+git checkout --detach FETCH_HEAD
+```
+
+Fetching an upstream pull-request ref can produce the same mismatch. Committing
+the updated submodule pointer in the parent repository records only the commit
+SHA, not the URL used to fetch it. A fresh CI checkout therefore cannot recover
+the fork URL from that pointer.
+
+`FETCH_HEAD` may temporarily identify the fetched URL, and reflogs may contain
+related activity, but subsequent fetches normally overwrite `FETCH_HEAD`,
+reflogs expire, and neither is transferred to a fresh clone. The SBOM does not
+use these transient clues to infer a source repository.
+
+If the configured origin must remain upstream, identify the known fork with
+`--openssl-source-repository https://github.com/Contoso/openssl` (fictional
+example), or set `OPENSSL_SOURCE_REPOSITORY` for GitHub Actions. Otherwise,
+the SBOM records the configured upstream URL and the actual checked-out commit.
+`Repository basis` distinguishes that automatic configuration value from an
+explicit override; neither proves historical commit ownership. A detached
+checkout still records `Branch: NOASSERTION`. This does not change upstream
+OpenSSL authorship or assert that the snapshot is an official OpenSSL release.
 
 ## Local builds and tests
 
