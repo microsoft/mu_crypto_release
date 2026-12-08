@@ -26,7 +26,7 @@ channel is not a certification of production suitability.
 The OneCrypto package `supplier` and document creator identify the GitHub
 repository owner running the workflow: Microsoft Corporation for the
 `microsoft` organization, or the fork owner for a fork (for example,
-`Person: Flickdm`). Microsoft remains the upstream OneCrypto `originator`;
+`Person: Example`). Microsoft remains the upstream OneCrypto `originator`;
 OpenSSL attribution and license declarations are unchanged. For PR builds,
 the supplier is the workflow repository owner, not the PR author.
 
