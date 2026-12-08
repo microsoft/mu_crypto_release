@@ -7,10 +7,11 @@ import subprocess
 import uswid
 import lzma
 
-from edk2toollib.utility_functions import RunCmd
+from edk2toolext.environment.repo_resolver import repo_details
 from edk2toolext.environment.plugintypes.uefi_helper_plugin import IUefiHelperPlugin
+from git import Repo
+from git.config import GitConfigParser
 from pathlib import Path
-from io import StringIO
 from urllib.parse import urlsplit
 
 
@@ -32,7 +33,46 @@ class SbomInserter(IUefiHelperPlugin):
     def RegisterHelpers(self, obj):
         fp = os.path.abspath(__file__)
         obj.Register("create_sbom", self.create_sbom, fp)
-        obj.Register("get_sbom_build_metadata", self.get_build_metadata, fp)
+
+    @staticmethod
+    def normalize_repository(remote: str) -> str:
+        """Normalize supported GitHub URLs without retaining credentials."""
+        if remote.startswith("git@github.com:"):
+            remote = "https://github.com/" + remote[len("git@github.com:"):]
+        parsed = urlsplit(remote)
+        path = parsed.path.removesuffix(".git").strip("/")
+        if (parsed.scheme in ("https", "ssh") and parsed.hostname == "github.com"
+                and re.fullmatch(r"[\w.-]+/[\w.-]+", path, flags=re.ASCII)):
+            return f"https://github.com/{path}"
+        logging.warning("SBOM source repository is unknown: unsupported GitHub URL")
+        return "NOASSERTION"
+
+    @staticmethod
+    def get_git_repository(ws: Path, declared_submodule: str = "") -> str:
+        """Read origin or a declared submodule URL without selecting a tracking remote."""
+        with Repo(ws) as repo:
+            if declared_submodule:
+                remote = None
+                with GitConfigParser(str(ws / ".gitmodules"), read_only=True) as config:
+                    for section in config.sections():
+                        if (config.has_option(section, "path")
+                                and config.get_value(section, "path") == declared_submodule
+                                and config.has_option(section, "url")):
+                            remote = config.get_value(section, "url")
+                            break
+            else:
+                remote = repo.remotes.origin.url if "origin" in repo.remotes else None
+        if not remote:
+            logging.warning("SBOM source repository is unknown: Git URL is not configured in %s", ws)
+            return "NOASSERTION"
+        return SbomInserter.normalize_repository(remote)
+
+    @staticmethod
+    def get_repo_details(ws: Path) -> dict:
+        details = repo_details(ws)
+        if not details["Valid"]:
+            raise ValueError(f"Invalid SBOM source Git repository: {ws}")
+        return details
 
     @staticmethod
     def get_build_metadata(ws: Path, release_channel: str, release_tag: str) -> dict[str, str]:
@@ -59,36 +99,18 @@ class SbomInserter(IUefiHelperPlugin):
             repository = f"{server}/{repository_name}"
             build_url = f"{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
         else:
-            origin = subprocess.run(
-                ["git", "config", "--get", "remote.origin.url"],
-                cwd=ws, capture_output=True, text=True,
-            )
-            if origin.returncode == 0:
-                remote = origin.stdout.strip()
-                if remote.startswith("git@github.com:"):
-                    remote = "https://github.com/" + remote[len("git@github.com:"):]
-                parsed = urlsplit(remote)
-                path = parsed.path.removesuffix(".git").strip("/")
-                if (parsed.scheme in ("https", "ssh") and parsed.hostname == "github.com"
-                        and re.fullmatch(r"[\w.-]+/[\w.-]+", path, flags=re.ASCII)):
-                    repository = f"https://github.com/{path}"
-                else:
-                    logging.warning("SBOM source repository is unknown: origin is not a supported GitHub URL")
-            elif origin.returncode == 1:
-                logging.warning("SBOM source repository is unknown: no origin remote")
-            else:
-                origin.check_returncode()
+            repository = SbomInserter.get_git_repository(ws)
 
-        dirty = subprocess.check_output(
-            ["git", "status", "--porcelain", "--untracked-files=no"], cwd=ws, text=True
-        )
+        # repo_details["Dirty"] includes untracked files; SBOM provenance intentionally does not.
+        with Repo(ws) as repo:
+            dirty = repo.is_dirty(untracked_files=False)
         return {
             "release_channel": release_channel,
             "release_tag": release_tag or "NOASSERTION",
             "supplier": supplier,
             "repository": repository,
             "revision": SbomInserter.get_commit_sha(ws),
-            "tracked_changes": str(bool(dirty.strip())).lower(),
+            "tracked_changes": str(dirty).lower(),
             "build_url": build_url,
         }
     
@@ -109,11 +131,34 @@ class SbomInserter(IUefiHelperPlugin):
                 - "EFI_NAME": The name of the OneCrypto Binary EFI file.
                 - "VERSION": The current One Crypto Version.
                 - "TOOL_CHAIN_TAG": The toolchain tag used for the build (e.g., "CLANGPDB").
-                - "BUILD_METADATA": Publisher, release channel, and source provenance.
+                - "RELEASE_CHANNEL": development, beta, or stable (default: development).
+                - "RELEASE_TAG": Optional original release tag.
+                - "OPENSSL_SOURCE_REPOSITORY": Optional explicit OpenSSL source GitHub URL.
         """
+        document = SbomInserter.build_document(ws, sbom_data)
+        b = json.dumps(document, indent=2, ensure_ascii=False).encode("utf-8")
+        compressed = lzma.compress(b)
+        sbom_table_entry = SbomInserter.build_sbom_table_entry(
+            payload=compressed,
+            fmt=SBOM_FORMAT_SPDX,
+            compression=SBOM_COMPRESSION_LZMA,
+        )
+        SbomInserter.write_sbom_section(efi_file, sbom_table_entry)
+        Path(efi_file).with_suffix(".spdx.xml").write_bytes(b)
+
+    @staticmethod
+    def build_document(ws: Path, sbom_data: dict) -> dict:
+        """Build and enrich the SPDX document independently of EFI insertion."""
+        source_repository = sbom_data.get("OPENSSL_SOURCE_REPOSITORY", "")
+        if source_repository:
+            source_repository = SbomInserter.normalize_repository(source_repository)
+            if source_repository == "NOASSERTION":
+                raise ValueError("OpenSSL source repository must be a supported GitHub URL")
         container = SbomInserter.build_sbom(ws, sbom_data)
-        
-        metadata = sbom_data["BUILD_METADATA"]
+
+        metadata = SbomInserter.get_build_metadata(
+            ws, sbom_data.get("RELEASE_CHANNEL", "development"), sbom_data.get("RELEASE_TAG", "")
+        )
         document = json.loads(uswid.uSwidFormatSpdx().save(container))
         document["creationInfo"]["creators"] = ["Tool: uSWID"]
         if metadata["supplier"] != "NOASSERTION":
@@ -141,24 +186,25 @@ class SbomInserter(IUefiHelperPlugin):
         openssl_component = next(component for component in container if component.product == "OpenSSL")
         openssl_package = next(pkg for pkg in document["packages"]
                                if pkg["SPDXID"] == f"SPDXRef-{openssl_component.tag_id}")
+        submodule = ws / "OpensslPkg" / "Library" / "OpensslLib" / "openssl"
+        origin = SbomInserter.get_git_repository(submodule)
+        declared = SbomInserter.get_git_repository(
+            ws, "OpensslPkg/Library/OpensslLib/openssl"
+        )
+        repository = origin
+        basis = "configured origin"
+        if source_repository:
+            repository = source_repository
+            basis = "explicit build argument"
         openssl_package["sourceInfo"] = (
+            f"Repository: {repository}\n"
+            f"Repository basis: {basis}\n"
+            f"Configured origin: {origin}\n"
+            f"Declared repository: {declared}\n"
             f"Revision: {openssl_component.colloquial_version}\n"
             f"Branch: {SbomInserter.get_openssl_branch(ws)}"
         )
-        b = json.dumps(document, indent=2, ensure_ascii=False).encode("utf-8")
-        
-        compressed = lzma.compress(b)
-
-        sbom_table_entry = SbomInserter.build_sbom_table_entry(
-            payload=compressed,
-            fmt=SBOM_FORMAT_SPDX,
-            compression=SBOM_COMPRESSION_LZMA,
-        )
-
-        SbomInserter.write_sbom_section(efi_file, sbom_table_entry)
-
-        spdx_path = Path(efi_file).with_suffix(".spdx.xml")
-        spdx_path.write_bytes(b)
+        return document
     
     @staticmethod
     def build_sbom(ws: Path, sbom_data: dict) -> uswid.uSwidContainer:
@@ -285,14 +331,8 @@ class SbomInserter(IUefiHelperPlugin):
     def get_openssl_branch(ws: Path) -> str:
         """Report detached checkouts without guessing a branch from containing refs."""
         submodule = ws / "OpensslPkg" / "Library" / "OpensslLib" / "openssl"
-        result = subprocess.run(
-            ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
-            cwd=submodule, capture_output=True, text=True,
-        )
-        if result.returncode == 1:
-            return "NOASSERTION"
-        result.check_returncode()
-        return result.stdout.strip()
+        branch = SbomInserter.get_repo_details(submodule)["Branch"]
+        return branch if branch and branch != "HEAD" else "NOASSERTION"
 
     @staticmethod
     def build_one_crypto_component(ws: Path, lookup: dict, compiler: uswid.uSwidLink) -> tuple[uswid.uSwidComponent, uswid.uSwidLink]:
@@ -389,18 +429,8 @@ class SbomInserter(IUefiHelperPlugin):
 
     @staticmethod
     def get_commit_sha(ws: Path) -> str:
-        """Read the OneCrypto commit SHA from git in the submodule."""
-        out = StringIO()
-        ret = RunCmd(
-            "git",
-            "rev-parse HEAD",
-            workingdir=str(ws),
-            outstream=out,
-            raise_exception_on_nonzero=True,
-        )
-        if ret != 0:
-            raise RuntimeError(f"git rev-parse HEAD failed in {submodule} (rc={ret})")
-        return out.getvalue().strip()
+        """Read the checked-out commit from a validated Git repository."""
+        return SbomInserter.get_repo_details(ws)["Head"]["HexSha"]
 
     @staticmethod
     def build_sbom_table_entry(payload: bytes, fmt: int, compression: int, flags: int = 0x00) -> bytes:

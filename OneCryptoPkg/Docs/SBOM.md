@@ -42,10 +42,33 @@ release tag, GitHub run URL when available, EFI filename, architecture,
 target, and toolchain. Untracked files are not included in the dirty check.
 These are informational claims, not signed build attestations.
 
-The OpenSSL package's own `sourceInfo` records its exact submodule commit
-and checked-out branch. A detached checkout, including the normal pinned
+The OpenSSL package's own `sourceInfo` records its configured origin and
+the repository declared in `.gitmodules`, plus its exact submodule commit
+and checked-out branch. URLs use the same sanitization as local OneCrypto
+origins. Missing or unsupported URLs are `NOASSERTION`, not inferred from
+the parent repository owner. A detached checkout, including the normal pinned
 submodule checkout in CI, records `Branch: NOASSERTION`; branches containing
 that commit are not used to guess an originating branch.
+
+`Repository` defaults to the configured OpenSSL origin, with
+`Repository basis: configured origin`. This records configuration, not proof
+that a commit originated in that repository. Fetching a fork commit through
+an upstream PR ref does not necessarily change either origin or `.gitmodules`.
+For that case, pass `--openssl-source-repository <GitHub URL>` to identify the
+known fork explicitly. The SBOM records `Repository basis: explicit build
+argument` and retains both configured and declared URLs for comparison.
+Invalid explicit URLs fail the build rather than silently losing provenance.
+The release workflow accepts the same override through the repository
+Actions variable `OPENSSL_SOURCE_REPOSITORY`; leave it unset for normal builds.
+
+For example, the experimental composite OpenSSL pin in the Flickdm
+`test/openssl-composite-reduced` branch comes from
+`EntrustCorporation/openssl` at `7b138818fb3e62e975e6866f34fdfa7ee9558503`,
+although its `.gitmodules` URL still points to `openssl/openssl`. Build that
+source with `--openssl-source-repository https://github.com/EntrustCorporation/openssl`.
+A detached checkout still records `Branch: NOASSERTION`; the exact commit
+identifies the fork snapshot. This does not change upstream OpenSSL authorship
+or assert that the snapshot is an official OpenSSL release.
 
 ## Local builds and tests
 
