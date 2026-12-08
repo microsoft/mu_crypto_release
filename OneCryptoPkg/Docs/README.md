@@ -48,6 +48,15 @@ To consume OneCryptoPkg in a platform:
    [mu_tiano_platforms](https://github.com/microsoft/mu_tiano_platforms) —
    see PR [#1278](https://github.com/microsoft/mu_tiano_platforms/pull/1278).
 
+## SBOM build identity and release channels
+
+Each OneCrypto Bin EFI contains an LZMA-compressed SPDX 2.3 JSON document in
+its `.sbom` section, with a matching sidecar packaged under `BuildInfo`.
+Beta and development builds carry a non-production warning.
+
+See [SBOM.md](SBOM.md) for format details, release channels, publisher
+identity, source provenance, and local build and test commands.
+
 ## Further Reading
 
 - [Architecture.md](Architecture.md) — Bin + Loader pattern, X64 vs AARCH64,

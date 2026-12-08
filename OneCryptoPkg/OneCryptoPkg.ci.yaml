@@ -49,7 +49,7 @@
 
     },
     "SpellCheck": {
-        "ExtendWords": ["mbranch"]
+        "ExtendWords": ["mbranch", "noassertion"]
     },
     "UncrustifyCheck": {
 
