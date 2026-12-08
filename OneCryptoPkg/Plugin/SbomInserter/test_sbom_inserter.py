@@ -80,13 +80,18 @@ class SbomInserterTests(unittest.TestCase):
             SbomInserter.get_build_metadata(Path("."), "development", "")
 
     def test_serialized_warning_and_provenance_match_embedded_payload(self):
-        for channel, supplier, warning in (
-            ("beta", "Person: Flickdm", "BETA BUILD - NOT FOR PRODUCTION USE"),
-            ("beta", "Organization: Microsoft Corporation", "BETA BUILD - NOT FOR PRODUCTION USE"),
-            ("development", "NOASSERTION", "DEVELOPMENT BUILD - NOT FOR PRODUCTION USE"),
-            ("stable", "Organization: Microsoft Corporation", None),
+        upstream = "https://github.com/openssl/openssl"
+        fork = "https://github.com/EntrustCorporation/openssl"
+        for channel, supplier, warning, origin, override in (
+            ("beta", "Person: Flickdm", "BETA BUILD - NOT FOR PRODUCTION USE", upstream, ""),
+            ("beta", "Organization: Microsoft Corporation", "BETA BUILD - NOT FOR PRODUCTION USE", upstream, ""),
+            ("development", "NOASSERTION", "DEVELOPMENT BUILD - NOT FOR PRODUCTION USE", upstream, ""),
+            ("stable", "Organization: Microsoft Corporation", None, upstream, ""),
+            ("beta", "Person: Flickdm", "BETA BUILD - NOT FOR PRODUCTION USE", fork, ""),
+            ("beta", "Person: Flickdm", "BETA BUILD - NOT FOR PRODUCTION USE", upstream, fork),
+            ("development", "NOASSERTION", "DEVELOPMENT BUILD - NOT FOR PRODUCTION USE", "NOASSERTION", ""),
         ):
-            with self.subTest(channel=channel, supplier=supplier), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(channel=channel, origin=origin, override=override), tempfile.TemporaryDirectory() as tmp:
                 efi = Path(tmp) / "OneCryptoBinStandaloneMm.efi"
                 data = {
                     "ARCHITECTURE": "X64",
@@ -95,6 +100,7 @@ class SbomInserterTests(unittest.TestCase):
                     "EFI_NAME": efi.name,
                     "VERSION": "2.0.0",
                     "TOOL_CHAIN_TAG": "CLANGPDB",
+                    "OPENSSL_SOURCE_REPOSITORY": override,
                     "BUILD_METADATA": {
                         "release_channel": channel,
                         "release_tag": "v2.0.0-OneCrypto-PQC-Beta5",
@@ -109,6 +115,8 @@ class SbomInserterTests(unittest.TestCase):
                     SbomInserter, "get_openssl_version", return_value="4.0.0"
                 ), patch.object(SbomInserter, "get_openssl_sha", return_value="openssl-sha"), patch.object(
                     SbomInserter, "get_openssl_branch", return_value="openssl-3.5"
+                ), patch.object(
+                    SbomInserter, "get_git_repository", side_effect=[origin, upstream]
                 ), patch.object(
                     SbomInserter, "write_sbom_section"
                 ) as insert:
@@ -127,13 +135,28 @@ class SbomInserterTests(unittest.TestCase):
                 self.assertEqual(package["licenseDeclared"], "BSD-2-Clause-Patent")
                 self.assertEqual(openssl["originator"], "Organization: The OpenSSL Project")
                 self.assertEqual(openssl["licenseDeclared"], "Apache-2.0")
-                self.assertEqual(openssl["sourceInfo"], "Revision: openssl-sha\nBranch: openssl-3.5")
+                self.assertEqual(openssl["sourceInfo"], "\n".join([
+                    f"Repository: {override or origin}",
+                    f"Repository basis: {'explicit build argument' if override else 'configured origin'}",
+                    f"Configured origin: {origin}",
+                    f"Declared repository: {upstream}",
+                    "Revision: openssl-sha",
+                    "Branch: openssl-3.5",
+                ]))
                 self.assertNotIn("summary", openssl)
                 self.assertIn("Revision: actual-git-sha", package["sourceInfo"])
                 self.assertIn("Release tag: v2.0.0-OneCrypto-PQC-Beta5", package["sourceInfo"])
                 self.assertIn("Target: RELEASE", package["sourceInfo"])
                 creators = ["Tool: uSWID"] + ([] if supplier == "NOASSERTION" else [supplier])
                 self.assertEqual(document["creationInfo"]["creators"], creators)
+
+    def test_invalid_openssl_source_override_fails_before_insertion(self):
+        with patch.object(SbomInserter, "write_sbom_section") as insert:
+            with self.assertLogs(level="WARNING"), self.assertRaisesRegex(ValueError, "OpenSSL source repository"):
+                SbomInserter.create_sbom(Path("."), Path("driver.efi"), {
+                    "OPENSSL_SOURCE_REPOSITORY": r"D:\private\openssl",
+                })
+            insert.assert_not_called()
 
     def test_openssl_branch_handles_detached_checkout_and_git_errors(self):
         for returncode, output, expected in (

@@ -49,6 +49,7 @@ jobs:
           RAW_VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
           SBOM_RELEASE_CHANNEL: ${{ github.event_name == 'release' && (github.event.release.prerelease && 'beta' || 'stable') || 'development' }}
           SBOM_OWNER_TYPE: ${{ github.event.repository.owner.type }}
+          OPENSSL_SOURCE_REPOSITORY: ${{ vars.OPENSSL_SOURCE_REPOSITORY || '' }}
         run: |
           # If a release tag is available, strip a leading 'v'/'V' and reduce
           # to a bare X.Y.Z semver core. Otherwise omit --version entirely.
@@ -63,7 +64,7 @@ jobs:
           else
             echo "No release tag available; building without --version."
           fi
-          python OneCryptoPkg/DriverBuild.py $VERSION_ARG --release-channel "$SBOM_RELEASE_CHANNEL" --release-tag "$RAW_VERSION" TOOL_CHAIN_TAG=${{ inputs.tool_chain_tag }} ${{ inputs.bld_flags }}
+          python OneCryptoPkg/DriverBuild.py $VERSION_ARG --release-channel "$SBOM_RELEASE_CHANNEL" --release-tag "$RAW_VERSION" --openssl-source-repository "$OPENSSL_SOURCE_REPOSITORY" TOOL_CHAIN_TAG=${{ inputs.tool_chain_tag }} ${{ inputs.bld_flags }}
 
       - name: unzip to staging
         run: |

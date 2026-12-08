@@ -35,6 +35,29 @@ class SbomInserter(IUefiHelperPlugin):
         obj.Register("get_sbom_build_metadata", self.get_build_metadata, fp)
 
     @staticmethod
+    def normalize_repository(remote: str) -> str:
+        """Normalize supported GitHub URLs without retaining credentials."""
+        if remote.startswith("git@github.com:"):
+            remote = "https://github.com/" + remote[len("git@github.com:"):]
+        parsed = urlsplit(remote)
+        path = parsed.path.removesuffix(".git").strip("/")
+        if (parsed.scheme in ("https", "ssh") and parsed.hostname == "github.com"
+                and re.fullmatch(r"[\w.-]+/[\w.-]+", path, flags=re.ASCII)):
+            return f"https://github.com/{path}"
+        logging.warning("SBOM source repository is unknown: unsupported GitHub URL")
+        return "NOASSERTION"
+
+    @staticmethod
+    def get_git_repository(ws: Path, arguments: list[str]) -> str:
+        """Read an optional repository URL; unexpected Git failures are fatal."""
+        result = subprocess.run(["git", *arguments], cwd=ws, capture_output=True, text=True)
+        if result.returncode == 1:
+            logging.warning("SBOM source repository is unknown: Git URL is not configured in %s", ws)
+            return "NOASSERTION"
+        result.check_returncode()
+        return SbomInserter.normalize_repository(result.stdout.strip())
+
+    @staticmethod
     def get_build_metadata(ws: Path, release_channel: str, release_tag: str) -> dict[str, str]:
         """Resolve the publisher separately from the source repository."""
         if release_channel not in ("development", "beta", "stable"):
@@ -59,25 +82,7 @@ class SbomInserter(IUefiHelperPlugin):
             repository = f"{server}/{repository_name}"
             build_url = f"{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
         else:
-            origin = subprocess.run(
-                ["git", "config", "--get", "remote.origin.url"],
-                cwd=ws, capture_output=True, text=True,
-            )
-            if origin.returncode == 0:
-                remote = origin.stdout.strip()
-                if remote.startswith("git@github.com:"):
-                    remote = "https://github.com/" + remote[len("git@github.com:"):]
-                parsed = urlsplit(remote)
-                path = parsed.path.removesuffix(".git").strip("/")
-                if (parsed.scheme in ("https", "ssh") and parsed.hostname == "github.com"
-                        and re.fullmatch(r"[\w.-]+/[\w.-]+", path, flags=re.ASCII)):
-                    repository = f"https://github.com/{path}"
-                else:
-                    logging.warning("SBOM source repository is unknown: origin is not a supported GitHub URL")
-            elif origin.returncode == 1:
-                logging.warning("SBOM source repository is unknown: no origin remote")
-            else:
-                origin.check_returncode()
+            repository = SbomInserter.get_git_repository(ws, ["config", "--get", "remote.origin.url"])
 
         dirty = subprocess.check_output(
             ["git", "status", "--porcelain", "--untracked-files=no"], cwd=ws, text=True
@@ -110,7 +115,13 @@ class SbomInserter(IUefiHelperPlugin):
                 - "VERSION": The current One Crypto Version.
                 - "TOOL_CHAIN_TAG": The toolchain tag used for the build (e.g., "CLANGPDB").
                 - "BUILD_METADATA": Publisher, release channel, and source provenance.
+                - "OPENSSL_SOURCE_REPOSITORY": Optional explicit OpenSSL source GitHub URL.
         """
+        source_repository = sbom_data.get("OPENSSL_SOURCE_REPOSITORY", "")
+        if source_repository:
+            source_repository = SbomInserter.normalize_repository(source_repository)
+            if source_repository == "NOASSERTION":
+                raise ValueError("OpenSSL source repository must be a supported GitHub URL")
         container = SbomInserter.build_sbom(ws, sbom_data)
         
         metadata = sbom_data["BUILD_METADATA"]
@@ -141,7 +152,22 @@ class SbomInserter(IUefiHelperPlugin):
         openssl_component = next(component for component in container if component.product == "OpenSSL")
         openssl_package = next(pkg for pkg in document["packages"]
                                if pkg["SPDXID"] == f"SPDXRef-{openssl_component.tag_id}")
+        submodule = ws / "OpensslPkg" / "Library" / "OpensslLib" / "openssl"
+        origin = SbomInserter.get_git_repository(submodule, ["config", "--get", "remote.origin.url"])
+        declared = SbomInserter.get_git_repository(
+            ws, ["config", "--file", ".gitmodules", "--get",
+                 "submodule.OpensslPkg/Library/OpensslLib/openssl.url"]
+        )
+        repository = origin
+        basis = "configured origin"
+        if source_repository:
+            repository = source_repository
+            basis = "explicit build argument"
         openssl_package["sourceInfo"] = (
+            f"Repository: {repository}\n"
+            f"Repository basis: {basis}\n"
+            f"Configured origin: {origin}\n"
+            f"Declared repository: {declared}\n"
             f"Revision: {openssl_component.colloquial_version}\n"
             f"Branch: {SbomInserter.get_openssl_branch(ws)}"
         )

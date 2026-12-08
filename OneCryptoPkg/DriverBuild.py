@@ -171,6 +171,8 @@ class PlatformBuilder(UefiBuilder, BuildSettingsManager):
                                default="development", help="SBOM release channel (default: development)")
         parserObj.add_argument("--release-tag", default="",
                                help="Original release tag to retain in the SBOM")
+        parserObj.add_argument("--openssl-source-repository", default="",
+                               help="Known OpenSSL source GitHub URL when origin does not identify the source fork")
 
     def RetrieveCommandLineOptions(self, args):
         self.target = list(set(args.target)) if args.target else list(CommonPlatform.TargetsSupported)
@@ -179,6 +181,7 @@ class PlatformBuilder(UefiBuilder, BuildSettingsManager):
         self.version = args.version
         self.release_channel = args.release_channel
         self.release_tag = args.release_tag
+        self.openssl_source_repository = args.openssl_source_repository
 
     def GetWorkspaceRoot(self):
         ''' get WorkspacePath '''
@@ -312,7 +315,8 @@ class PlatformBuilder(UefiBuilder, BuildSettingsManager):
                                 "EFI_NAME": efi_name,
                                 "VERSION": self.version,
                                 "TOOL_CHAIN_TAG": toolchain,
-                                "BUILD_METADATA": build_metadata
+                                "BUILD_METADATA": build_metadata,
+                                "OPENSSL_SOURCE_REPOSITORY": self.openssl_source_repository
                             }
                         )
 
