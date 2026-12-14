@@ -280,7 +280,7 @@ class PlatformBuilder(UefiBuilder, BuildSettingsManager):
         """Generates an SBOM for each of the OneCryptoBin drivers that were built.
         
         The SBOM is generated and both inserted directly into the driver binary (in the.sbom section) and also written
-        out to a separate SPDX JSON file in the build output directory.
+        out to a separate CycloneDX JSON file in the build output directory.
         """
         toolchain = self.env.GetValue("TOOL_CHAIN_TAG", "CLANGPDB")
 

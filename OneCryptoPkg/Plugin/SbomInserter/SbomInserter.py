@@ -13,6 +13,7 @@ from git import Repo
 from git.config import GitConfigParser
 from pathlib import Path
 from urllib.parse import urlsplit
+from importlib.metadata import version
 
 
 # EFI_ACPI_SBOM_TABLE_ENTRY constants
@@ -101,25 +102,28 @@ class SbomInserter(IUefiHelperPlugin):
         else:
             repository = SbomInserter.get_git_repository(ws)
 
-        # repo_details["Dirty"] includes untracked files; SBOM provenance intentionally does not.
-        with Repo(ws) as repo:
-            dirty = repo.is_dirty(untracked_files=False)
         return {
             "release_channel": release_channel,
             "release_tag": release_tag or "NOASSERTION",
             "supplier": supplier,
             "repository": repository,
             "revision": SbomInserter.get_commit_sha(ws),
-            "tracked_changes": str(dirty).lower(),
+            "tracked_changes": SbomInserter.get_tracked_changes(ws),
             "build_url": build_url,
         }
+
+    @staticmethod
+    def get_tracked_changes(ws: Path) -> str:
+        # repo_details["Dirty"] includes untracked files; SBOM provenance intentionally does not.
+        with Repo(ws) as repo:
+            return str(repo.is_dirty(untracked_files=False)).lower()
     
     @staticmethod    
     def create_sbom(ws: Path, efi_file: Path, sbom_data: dict):
         """Creates an SBOM for the given OneCryptoBin EFI File.
         
-        SPDX JSON is compressed with LZMA and inserted into the EFI file in a `.sbom`
-        section. The same JSON is emitted as a sidecar with the legacy `.spdx.xml` suffix.
+        CycloneDX JSON is compressed with LZMA and inserted into the EFI file in a
+        `.sbom` section. The same JSON is emitted as a `.cdx.json` sidecar.
         
         Args:
             ws (Path): The workspace path.
@@ -140,15 +144,15 @@ class SbomInserter(IUefiHelperPlugin):
         compressed = lzma.compress(b)
         sbom_table_entry = SbomInserter.build_sbom_table_entry(
             payload=compressed,
-            fmt=SBOM_FORMAT_SPDX,
+            fmt=SBOM_FORMAT_CYCLONEDX,
             compression=SBOM_COMPRESSION_LZMA,
         )
         SbomInserter.write_sbom_section(efi_file, sbom_table_entry)
-        Path(efi_file).with_suffix(".spdx.xml").write_bytes(b)
+        Path(efi_file).with_suffix(".cdx.json").write_bytes(b)
 
     @staticmethod
     def build_document(ws: Path, sbom_data: dict) -> dict:
-        """Build and enrich the SPDX document independently of EFI insertion."""
+        """Build and enrich the CycloneDX document independently of EFI insertion."""
         source_repository = sbom_data.get("OPENSSL_SOURCE_REPOSITORY", "")
         if source_repository:
             source_repository = SbomInserter.normalize_repository(source_repository)
@@ -159,33 +163,62 @@ class SbomInserter(IUefiHelperPlugin):
         metadata = SbomInserter.get_build_metadata(
             ws, sbom_data.get("RELEASE_CHANNEL", "development"), sbom_data.get("RELEASE_TAG", "")
         )
-        document = json.loads(uswid.uSwidFormatSpdx().save(container))
-        document["creationInfo"]["creators"] = ["Tool: uSWID"]
-        if metadata["supplier"] != "NOASSERTION":
-            document["creationInfo"]["creators"].append(metadata["supplier"])
-
-        # uswid 0.6.0 does not serialize supplier roles or source provenance.
-        package = next(pkg for pkg in document["packages"]
-                       if pkg["SPDXID"] == f"SPDXRef-{sbom_data['GUID'].lower()}")
-        package["supplier"] = metadata["supplier"]
-        channel = metadata["release_channel"]
-        package["comment"] = f"onecrypto:release-channel={channel}"
-        if channel != "stable":
-            package["summary"] = f"{channel.upper()} BUILD - NOT FOR PRODUCTION USE"
-        package["sourceInfo"] = "\n".join([
-            f"Repository: {metadata['repository']}",
-            f"Revision: {metadata['revision']}",
-            f"Tracked changes: {metadata['tracked_changes']}",
-            f"Release tag: {metadata['release_tag']}",
-            f"Build URL: {metadata['build_url']}",
-            f"EFI: {sbom_data['EFI_NAME']}",
-            f"Architecture: {sbom_data['ARCHITECTURE']}",
-            f"Target: {sbom_data['TARGET']}",
-            f"Toolchain: {sbom_data['TOOL_CHAIN_TAG']}",
-        ])
+        document = json.loads(uswid.uSwidFormatCycloneDX().save(container))
+        document["$schema"] = "http://cyclonedx.org/schema/bom-1.6.schema.json"
+        package = next(pkg for pkg in document["components"]
+                       if pkg["bom-ref"] == sbom_data["GUID"].lower())
         openssl_component = next(component for component in container if component.product == "OpenSSL")
-        openssl_package = next(pkg for pkg in document["packages"]
-                               if pkg["SPDXID"] == f"SPDXRef-{openssl_component.tag_id}")
+        openssl_package = next(pkg for pkg in document["components"]
+                               if pkg["bom-ref"] == openssl_component.tag_id)
+
+        # uswid 0.6.0 maps editions to invalid VCS hashes and authorship to supplier.
+        for component in (package, openssl_package):
+            component.pop("externalReferences", None)
+            component.pop("properties", None)
+            component.pop("publisher", None)
+            component.pop("authors", None)
+            manufacturer = component.pop("supplier")
+            manufacturer["url"] = [f"https://{url}/" for url in manufacturer["url"]]
+            component["manufacturer"] = manufacturer
+
+        package["name"] = "OneCrypto"
+        channel = metadata["release_channel"]
+        if channel != "stable":
+            package["description"] = f"{channel.upper()} BUILD - NOT FOR PRODUCTION USE"
+        SbomInserter.set_source_provenance(
+            package, metadata["repository"], metadata["revision"], metadata["tracked_changes"]
+        )
+        package["properties"].extend(
+            {"name": name, "value": value} for name, value in {
+                "onecrypto:release-channel": channel,
+                "onecrypto:source:release-tag": metadata["release_tag"],
+                "onecrypto:build:efi": sbom_data["EFI_NAME"],
+                "onecrypto:build:architecture": sbom_data["ARCHITECTURE"],
+                "onecrypto:build:target": sbom_data["TARGET"],
+                "onecrypto:build:toolchain": sbom_data["TOOL_CHAIN_TAG"],
+            }.items() if value != "NOASSERTION"
+        )
+        if metadata["build_url"] != "NOASSERTION":
+            package.setdefault("externalReferences", []).append({
+                "type": "build-system", "url": metadata["build_url"],
+            })
+
+        bom_metadata = document["metadata"]
+        bom_metadata["component"] = package
+        bom_metadata["tools"] = {"components": [
+            {"type": "application", "name": "uSWID", "version": version("uswid")},
+            {"type": "application", "name": "OneCrypto SbomInserter"},
+        ]}
+        bom_metadata["licenses"] = [{"license": {"id": "CC0-1.0"}}]
+        if metadata["supplier"] != "NOASSERTION":
+            kind, _, name = metadata["supplier"].partition(": ")
+            supplier = {"name": name}
+            package["supplier"] = supplier
+            if kind == "Person":
+                bom_metadata["authors"] = [supplier]
+            else:
+                bom_metadata["manufacturer"] = supplier
+
         submodule = ws / "OpensslPkg" / "Library" / "OpensslLib" / "openssl"
         origin = SbomInserter.get_git_repository(submodule)
         declared = SbomInserter.get_git_repository(
@@ -196,15 +229,37 @@ class SbomInserter(IUefiHelperPlugin):
         if source_repository:
             repository = source_repository
             basis = "explicit build argument"
-        openssl_package["sourceInfo"] = (
-            f"Repository: {repository}\n"
-            f"Repository basis: {basis}\n"
-            f"Configured origin: {origin}\n"
-            f"Declared repository: {declared}\n"
-            f"Revision: {openssl_component.colloquial_version}\n"
-            f"Branch: {SbomInserter.get_openssl_branch(ws)}"
+        SbomInserter.set_source_provenance(
+            openssl_package, repository, openssl_component.colloquial_version,
+            SbomInserter.get_tracked_changes(submodule)
         )
+        openssl_package["properties"].extend(
+            {"name": name, "value": value} for name, value in {
+                "onecrypto:source:repository-basis": basis,
+                "onecrypto:source:configured-origin": origin,
+                "onecrypto:source:declared-repository": declared,
+                "onecrypto:source:branch": SbomInserter.get_openssl_branch(ws),
+            }.items() if value != "NOASSERTION"
+        )
+        # Compiler tools are not runtime dependencies, and OpenSSL does not depend on OneCrypto.
+        document["components"] = [openssl_package]
+        document["dependencies"] = [{
+            "ref": package["bom-ref"], "dependsOn": [openssl_package["bom-ref"]],
+        }]
         return document
+
+    @staticmethod
+    def set_source_provenance(component: dict, repository: str, revision: str, tracked_changes: str):
+        """Record the checked-out baseline without inventing pedigree or artifact hashes."""
+        component["properties"] = [
+            {"name": "onecrypto:source:revision", "value": revision},
+            {"name": "onecrypto:source:tracked-changes", "value": tracked_changes},
+        ]
+        if repository != "NOASSERTION":
+            component["externalReferences"] = [{
+                "type": "vcs", "url": f"{repository}/tree/{revision}",
+                "comment": "Checked-out source baseline; excludes uncommitted changes.",
+            }]
     
     @staticmethod
     def build_sbom(ws: Path, sbom_data: dict) -> uswid.uSwidContainer:

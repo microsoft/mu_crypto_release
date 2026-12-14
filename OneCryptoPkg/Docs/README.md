@@ -50,7 +50,7 @@ To consume OneCryptoPkg in a platform:
 
 ## SBOM build identity and release channels
 
-Each OneCrypto Bin EFI contains an LZMA-compressed SPDX 2.3 JSON document in
+Each OneCrypto Bin EFI contains an LZMA-compressed CycloneDX 1.6 JSON document in
 its `.sbom` section, with a matching sidecar packaged under `BuildInfo`.
 Beta and development builds carry a non-production warning.
 
