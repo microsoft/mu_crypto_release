@@ -10,8 +10,13 @@ import unittest
 from unittest.mock import patch
 from git import Actor, GitCommandError, InvalidGitRepositoryError, Repo
 from git.index.typ import BaseIndexEntry
+from importlib.metadata import version
+import sys
 
 from SbomInserter import SbomInserter
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "OneCryptoBundler"))
+from OneCryptoBundler import get_file_layout
 
 
 class SbomInserterTests(unittest.TestCase):
@@ -148,7 +153,7 @@ class SbomInserterTests(unittest.TestCase):
 
     def test_serialized_warning_and_provenance_match_embedded_payload(self):
         upstream = "https://github.com/openssl/openssl"
-        fork = "https://github.com/EntrustCorporation/openssl"
+        fork = "https://github.com/Contoso/openssl"
         for channel, supplier, warning, origin, override in (
             ("beta", "Person: Flickdm", "BETA BUILD - NOT FOR PRODUCTION USE", upstream, ""),
             ("beta", "Organization: Microsoft Corporation", "BETA BUILD - NOT FOR PRODUCTION USE", upstream, ""),
@@ -173,19 +178,21 @@ class SbomInserterTests(unittest.TestCase):
                 }
                 metadata = {
                         "release_channel": channel,
-                        "release_tag": "v2.0.0-OneCrypto-PQC-Beta5",
+                        "release_tag": "v2.0.0-OneCrypto-PQC-Beta5" if supplier != "NOASSERTION" else "NOASSERTION",
                         "supplier": supplier,
-                        "repository": "https://github.com/Flickdm/mu_crypto_release",
+                        "repository": "https://github.com/Flickdm/mu_crypto_release" if origin != "NOASSERTION" else "NOASSERTION",
                         "revision": "actual-git-sha",
-                        "tracked_changes": "false",
-                        "build_url": "https://github.com/Flickdm/mu_crypto_release/actions/runs/123",
+                        "tracked_changes": "true" if override else "false",
+                        "build_url": "https://github.com/Flickdm/mu_crypto_release/actions/runs/123" if supplier != "NOASSERTION" else "NOASSERTION",
                 }
                 with patch.object(SbomInserter, "get_commit_sha", return_value="actual-git-sha"), patch.object(
                     SbomInserter, "get_openssl_version", return_value="4.0.0"
                 ), patch.object(SbomInserter, "get_openssl_sha", return_value="openssl-sha"), patch.object(
-                    SbomInserter, "get_openssl_branch", return_value="openssl-3.5"
+                    SbomInserter, "get_openssl_branch", return_value="openssl-3.5" if origin != "NOASSERTION" else "NOASSERTION"
                 ), patch.object(
                     SbomInserter, "get_git_repository", side_effect=[origin, upstream]
+                ), patch.object(
+                    SbomInserter, "get_tracked_changes", return_value="true" if override else "false"
                 ), patch.object(
                     SbomInserter, "get_build_metadata", return_value=metadata
                 ) as collect_metadata, patch.object(
@@ -195,32 +202,86 @@ class SbomInserterTests(unittest.TestCase):
                 collect_metadata.assert_called_once_with(Path(tmp), channel, data["RELEASE_TAG"])
                 section = insert.call_args.args[1]
                 _, header_size, payload_size, _, fmt, compression = struct.unpack_from("<BHIBBB", section)
-                self.assertEqual((fmt, compression), (2, 2))
+                self.assertEqual((fmt, compression), (1, 2))
                 embedded = lzma.decompress(section[header_size:header_size + payload_size])
-                self.assertEqual(embedded, efi.with_suffix(".spdx.xml").read_bytes())
+                self.assertEqual(embedded, efi.with_suffix(".cdx.json").read_bytes())
+                self.assertFalse(efi.with_suffix(".spdx.xml").exists())
                 document = json.loads(embedded)
-                package, openssl = document["packages"]
-                self.assertEqual(package.get("summary"), warning)
-                self.assertEqual(package["comment"], f"onecrypto:release-channel={channel}")
-                self.assertEqual(package["supplier"], supplier)
-                self.assertEqual(package["originator"], "Organization: Microsoft Corporation")
-                self.assertEqual(package["licenseDeclared"], "BSD-2-Clause-Patent")
-                self.assertEqual(openssl["originator"], "Organization: The OpenSSL Project")
-                self.assertEqual(openssl["licenseDeclared"], "Apache-2.0")
-                self.assertEqual(openssl["sourceInfo"], "\n".join([
-                    f"Repository: {override or origin}",
-                    f"Repository basis: {'explicit build argument' if override else 'configured origin'}",
-                    f"Configured origin: {origin}",
-                    f"Declared repository: {upstream}",
-                    "Revision: openssl-sha",
-                    "Branch: openssl-3.5",
-                ]))
-                self.assertNotIn("summary", openssl)
-                self.assertIn("Revision: actual-git-sha", package["sourceInfo"])
-                self.assertIn("Release tag: v2.0.0-OneCrypto-PQC-Beta5", package["sourceInfo"])
-                self.assertIn("Target: RELEASE", package["sourceInfo"])
-                creators = ["Tool: uSWID"] + ([] if supplier == "NOASSERTION" else [supplier])
-                self.assertEqual(document["creationInfo"]["creators"], creators)
+                self.assertEqual(document["bomFormat"], "CycloneDX")
+                self.assertEqual(document["specVersion"], "1.6")
+                package = document["metadata"]["component"]
+                openssl, = document["components"]
+                properties = {item["name"]: item["value"] for item in package["properties"]}
+                openssl_properties = {item["name"]: item["value"] for item in openssl["properties"]}
+                self.assertEqual(package.get("description"), warning)
+                self.assertEqual(properties["onecrypto:release-channel"], channel)
+                self.assertEqual(package["manufacturer"]["name"], "Microsoft Corporation")
+                self.assertEqual(package["licenses"][0]["license"]["id"], "BSD-2-Clause-Patent")
+                self.assertEqual(openssl["manufacturer"]["name"], "The OpenSSL Project")
+                self.assertEqual(openssl["licenses"][0]["license"]["id"], "Apache-2.0")
+                self.assertNotIn("supplier", openssl)
+                self.assertEqual(openssl_properties["onecrypto:source:revision"], "openssl-sha")
+                self.assertEqual(openssl_properties["onecrypto:source:declared-repository"], upstream)
+                self.assertEqual(openssl_properties["onecrypto:source:repository-basis"],
+                                 "explicit build argument" if override else "configured origin")
+                self.assertEqual(properties["onecrypto:source:revision"], "actual-git-sha")
+                self.assertEqual(properties["onecrypto:build:target"], "RELEASE")
+                for values in (properties, openssl_properties):
+                    self.assertEqual(values["onecrypto:source:tracked-changes"], "true" if override else "false")
+                if origin == "NOASSERTION":
+                    self.assertNotIn("externalReferences", package)
+                    self.assertNotIn("externalReferences", openssl)
+                    self.assertNotIn("onecrypto:source:branch", openssl_properties)
+                    self.assertNotIn("onecrypto:source:configured-origin", openssl_properties)
+                else:
+                    self.assertEqual(openssl["externalReferences"][0]["url"],
+                                     f"{override or origin}/tree/openssl-sha")
+                    self.assertEqual(package["externalReferences"][0]["url"],
+                                     "https://github.com/Flickdm/mu_crypto_release/tree/actual-git-sha")
+                    self.assertEqual(openssl_properties["onecrypto:source:configured-origin"], origin)
+                    self.assertEqual(openssl_properties["onecrypto:source:branch"], "openssl-3.5")
+                if supplier == "NOASSERTION":
+                    self.assertNotIn("supplier", package)
+                    self.assertNotIn("authors", document["metadata"])
+                    self.assertNotIn("manufacturer", document["metadata"])
+                    self.assertNotIn("onecrypto:source:release-tag", properties)
+                    self.assertFalse(any(ref["type"] == "build-system"
+                                         for ref in package.get("externalReferences", [])))
+                else:
+                    name = supplier.partition(": ")[2]
+                    self.assertEqual(package["supplier"], {"name": name})
+                    if supplier.startswith("Person: "):
+                        self.assertEqual(document["metadata"]["authors"], [{"name": name}])
+                    else:
+                        self.assertEqual(document["metadata"]["manufacturer"], {"name": name})
+                    self.assertEqual(properties["onecrypto:source:release-tag"], metadata["release_tag"])
+                    self.assertEqual(package["externalReferences"][-1], {
+                        "type": "build-system", "url": metadata["build_url"],
+                    })
+                self.assertEqual(document["dependencies"], [{
+                    "ref": package["bom-ref"], "dependsOn": [openssl["bom-ref"]],
+                }])
+                self.assertEqual(document["metadata"]["tools"]["components"][0]["version"], version("uswid"))
+                for component in (package, openssl):
+                    self.assertNotIn("hashes", component)
+                    self.assertNotIn("pedigree", component)
+                    self.assertNotIn("modified", component)
+                    for reference in component.get("externalReferences", []):
+                        self.assertNotIn("hashes", reference)
+
+    def test_packaging_selects_cyclonedx_sidecars_for_each_binary(self):
+        for arch in ("IA32", "X64", "AARCH64"):
+            for target in ("DEBUG", "RELEASE"):
+                with self.subTest(arch=arch, target=target):
+                    layout = get_file_layout(".", arch, target, "CLANGPDB")
+                    sidecars = [destination for _, destination in layout["BuildInfo"]
+                                if destination.endswith(".cdx.json")]
+                    binaries = [destination for _, destination in layout.get("OneCryptoBin", [])
+                                if destination.endswith(".efi")]
+                    self.assertEqual(sorted(sidecars),
+                                     sorted(str(Path(name).with_suffix(".cdx.json")) for name in binaries))
+                    self.assertFalse(any(destination.endswith(".spdx.xml")
+                                         for _, destination in layout["BuildInfo"]))
 
     def test_invalid_openssl_source_override_fails_before_insertion(self):
         with patch.object(SbomInserter, "write_sbom_section") as insert:

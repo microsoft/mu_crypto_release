@@ -228,8 +228,8 @@ def get_file_layout(workspace, arch, target, toolchain):
             ],
             "BuildInfo": [
                 (f"{build_output}/BUILD_REPORT.TXT", "BUILD_REPORT.TXT"),
-                (f"{package_build_dir}/OneCryptoBin/OneCryptoBinDxe/OUTPUT/OneCryptoBinDxe.spdx.xml", "OneCryptoBinDxe.spdx.xml"),
-                (f"{package_build_dir}/OneCryptoBin/OneCryptoBinStandaloneMm/OUTPUT/OneCryptoBinStandaloneMm.spdx.xml", "OneCryptoBinStandaloneMm.spdx.xml"),
+                (f"{package_build_dir}/OneCryptoBin/OneCryptoBinDxe/OUTPUT/OneCryptoBinDxe.cdx.json", "OneCryptoBinDxe.cdx.json"),
+                (f"{package_build_dir}/OneCryptoBin/OneCryptoBinStandaloneMm/OUTPUT/OneCryptoBinStandaloneMm.cdx.json", "OneCryptoBinStandaloneMm.cdx.json"),
             ],
         }
     if arch == "X64":
@@ -256,8 +256,8 @@ def get_file_layout(workspace, arch, target, toolchain):
             ],
             "BuildInfo": [
                 (f"{build_output}/BUILD_REPORT.TXT", "BUILD_REPORT.TXT"),
-                (f"{package_build_dir}/OneCryptoBin/OneCryptoBinStandaloneMm/OUTPUT/OneCryptoBinStandaloneMm.spdx.xml", "OneCryptoBinStandaloneMm.spdx.xml"),
-                (f"{package_build_dir}/OneCryptoBin/OneCryptoBinSupvMm/OUTPUT/OneCryptoBinSupvMm.spdx.xml", "OneCryptoBinSupvMm.spdx.xml"),
+                (f"{package_build_dir}/OneCryptoBin/OneCryptoBinStandaloneMm/OUTPUT/OneCryptoBinStandaloneMm.cdx.json", "OneCryptoBinStandaloneMm.cdx.json"),
+                (f"{package_build_dir}/OneCryptoBin/OneCryptoBinSupvMm/OUTPUT/OneCryptoBinSupvMm.cdx.json", "OneCryptoBinSupvMm.cdx.json"),
             ],
         }
 
