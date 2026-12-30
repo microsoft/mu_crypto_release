@@ -41,17 +41,17 @@ protocol.
 
 ## Why are there multiple DXE Loaders (OneCryptoLoaderDxe, OneCryptoLoaderDxeByProtocol, OneCryptoLoaderDxeFromMm)?
 
-They serve different architectures with fundamentally different loading
-strategies:
+They support different platform layouts and loading strategies:
 
 - **`OneCryptoLoaderDxe`** (X64): locates the `MM_STANDALONE` Bin via
   `GetSectionFromAnyFv()`, `LoadImage()`s it, and resolves `CryptoEntry` from the
   PE/COFF exports. Cross-phase, so it uses `SetupEntry` to run constructors.
 
-- **`OneCryptoLoaderDxeByProtocol`** (AARCH64): the Bin is a native `DXE_DRIVER`
+- **`OneCryptoLoaderDxeByProtocol`** (X64 and AARCH64): the Bin is a native `DXE_DRIVER`
   (`OneCryptoBinDxe`) already dispatched by DXE, so the loader just calls
   `LocateProtocol()` on `gOneCryptoPrivateProtocolGuid`. No `LoadImage()` or
-  PE/COFF parsing, and `NoSetupEntry` since constructors already ran.
+  PE/COFF parsing, and `NoSetupEntry` since constructors already ran. AARCH64
+  bundles this variant under the name `OneCryptoLoaderDxe`.
 
 - **`OneCryptoLoaderDxeFromMm`** (AARCH64 single-copy): DXE cannot read the
   secure-world FV, so it requests the image bytes from

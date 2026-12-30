@@ -5,22 +5,21 @@ OneCryptoPkg uses a **Bin + Loader** pattern to provide crypto services. A
 OpenSSL) and a **Loader** module discovers the Bin, injects runtime
 dependencies, and installs the public `gOneCryptoProtocolGuid` for consumers.
 
-X64 supports a single stored MM binary consumed by DXE.
+Both X64 and AARCH64 support two layouts:
 
-AARCH64 supports two mechanisms:
-
-- single-copy (preferred mechanism)
-  - MM-provider based shared copy
-- dual-copy
-  - each phase carries its own binary
+- **Single-copy:** DXE reuses the MM binary. X64 reads it from a firmware
+  volume; AARCH64 retrieves it through the MM image provider.
+- **Dual-copy:** DXE and MM each have their own binary. The DXE loader uses
+  the private protocol installed by the native DXE binary.
 
 See [Why the Difference?](#why-the-difference) for details.
 
-## X64
+## Single-copy mode
 
-X64 defines **5 drivers** total, but a given platform only uses **3** of them.
-A platform selects either the StandaloneMm or SupvMm environment — never both —
-and the DXE Loader reuses whichever MM binary the platform chose.
+### X64
+
+The DXE loader reuses the platform's `MM_STANDALONE` binary directly.
+A platform selects either StandaloneMm or SupvMm, not both.
 
 | MM Flavor    | Bin (MM + DXE)             | MM Loader                     | DXE Loader          |
 |--------------|----------------------------|-------------------------------|---------------------|
@@ -30,11 +29,6 @@ and the DXE Loader reuses whichever MM binary the platform chose.
 Both `OneCryptoBinStandaloneMm` and `OneCryptoBinSupvMm` share the same
 `FILE_GUID` (`ONE_CRYPTO_BINARY_GUID`), so `OneCryptoLoaderDxe` is agnostic —
 it locates whichever one is present in the firmware volume.
-
-### DXE Flow (X64)
-
-On X64 there is no separate DXE Bin driver. The DXE Loader reuses the
-platform's `MM_STANDALONE` binary directly:
 
 1. `OneCryptoLoaderDxe` calls `GetSectionFromAnyFv()` with
    `ONE_CRYPTO_BINARY_GUID` to locate the MM Bin PE32 image (either
@@ -47,35 +41,11 @@ platform's `MM_STANDALONE` binary directly:
    and receives the crypto protocol in return.
 5. Installs `gOneCryptoProtocolGuid` for other DXE drivers.
 
-### MM Flow (X64)
+### AARCH64
 
-Both StandaloneMm and SupvMm follow the same two-driver pattern:
-
-1. The Bin module is dispatched by the MM environment. Its entry point installs
-   `gOneCryptoPrivateProtocolGuid` with a `CryptoEntry` constructor.
-2. The Loader has a `[Depex]` on `gOneCryptoPrivateProtocolGuid`. It locates
-   the private protocol, calls the constructor with injected dependencies, and
-   installs the public `gOneCryptoProtocolGuid`.
-
-## AARCH64
-
-AARCH64 supports two modes:
-
-- **Single-copy** (preferred): the secure-world MM Bin is the only stored
-  OneCrypto image; DXE fetches its bytes from MM and `LoadImage()`s them.
-  - DXE: `OneCryptoLoaderDxeFromMm`
-  - StandaloneMm: `OneCryptoImageProviderStandaloneMm` +
-    `OneCryptoBinStandaloneMm` + `OneCryptoLoaderStandaloneMm`
-- **Dual-copy**: dedicated normal-world and secure-world Bin and loader.
-  - DXE: `OneCryptoBinDxe` + `OneCryptoLoaderDxeByProtocol`
-  - StandaloneMm: `OneCryptoBinStandaloneMm` + `OneCryptoLoaderStandaloneMm`
-
-### DXE Flow (AARCH64)
-
-#### Single-copy mode
-
-With no DXE Bin, `OneCryptoLoaderDxeFromMm` pulls the image from the MM provider
-over `EFI_MM_COMMUNICATION2_PROTOCOL`:
+In this preferred layout for AARCH64, `OneCryptoLoaderDxeFromMm` pulls the
+image from `OneCryptoImageProviderStandaloneMm` over
+`EFI_MM_COMMUNICATION2_PROTOCOL`:
 
 1. Loader queries total image size and **serve format** via
    `gOneCryptoImageProviderGuid`.
@@ -83,7 +53,7 @@ over `EFI_MM_COMMUNICATION2_PROTOCOL`:
 3. Loader consumes the bytes according to the format (below), resolves
    `CryptoEntry`, injects dependencies, and installs `gOneCryptoProtocolGuid`.
 
-##### Two serve formats (boot paths)
+#### Two serve formats (boot paths)
 
 The provider is format-agnostic and keys on one invariant: OneCryptoBin's
 `FILE_GUID` (`ONE_CRYPTO_BINARY_GUID`). How the platform *packages* that file
@@ -98,10 +68,10 @@ The compressed path exists because secure-world MMRAM may not have room to
 decompress the image, so the provider passes the compressed binary to DXE,
 which has ample heap to expand it.
 
-#### Dual-copy mode
+## Dual-copy mode
 
-This mode ships a dedicated `OneCryptoBinDxe` (`DXE_DRIVER`) in the normal-world
-FV:
+On both architectures, this mode ships a dedicated `OneCryptoBinDxe`
+(`DXE_DRIVER`) in the DXE firmware volume:
 
 1. `OneCryptoBinDxe` is dispatched by DXE and installs
     `gOneCryptoPrivateProtocolGuid`.
@@ -109,21 +79,30 @@ FV:
     `gOneCryptoPrivateProtocolGuid`, calls `LocateProtocol()`, invokes the
     constructor, and installs `gOneCryptoProtocolGuid`.
 
-This protocol-based approach avoids PE/COFF export parsing.
+This protocol-based approach avoids PE/COFF export parsing. The loader is
+packaged as `OneCryptoLoaderDxeByProtocol` on X64 and `OneCryptoLoaderDxe` on
+AARCH64.
 
-### MM Flow (AARCH64)
+## MM Flow
 
-`OneCryptoBinStandaloneMm` + `OneCryptoLoaderStandaloneMm` follow the same MM
-Bin+Loader pattern as X64.
+StandaloneMm uses `OneCryptoBinStandaloneMm` and
+`OneCryptoLoaderStandaloneMm`. X64 platforms using SupvMm use
+`OneCryptoBinSupvMm` and `OneCryptoLoaderSupvMm` instead. Both follow the same
+pattern, regardless of which DXE layout the platform chooses:
 
-In single-copy mode, `OneCryptoImageProviderStandaloneMm` is a separate MM module
-that owns the DXE transport path described above. Splitting it from
+1. The Bin is dispatched by MM and installs `gOneCryptoPrivateProtocolGuid`
+   with a `CryptoEntry` constructor.
+2. The Loader's `[Depex]` waits for the private protocol. The Loader calls the
+   constructor with injected dependencies and publishes `gOneCryptoProtocolGuid`.
+
+In AARCH64 single-copy mode, `OneCryptoImageProviderStandaloneMm` is a separate
+MM module that owns the DXE transport path described above. Splitting it from
 `OneCryptoLoaderStandaloneMm` keeps MM-communication failures isolated from the
 protocol-construction logic.
 
 ## Packaging the Single-Copy Image (FDF / DSC)
 
-Packaging trades flash size against a DXE-side decode, and discovery is
+On AARCH64, packaging trades flash size against a DXE-side decode, and discovery is
 **strict**: the provider scans the FVs published to MM as FV/FV2/FV3 HOBs
 (FV3 first) and matches a well-known `FILE_GUID`. It takes either OneCryptoBin's
 PE32 directly (`ONE_CRYPTO_BINARY_GUID`, Mode A) or a container file
@@ -204,8 +183,8 @@ it runs in DXE.
 
 On X64, `GetSectionFromAnyFv()` can reach the MM firmware volume, so the DXE
 Loader reuses the MM binary directly. On AARCH64, StandaloneMm runs inside
-TrustZone and its firmware volume is not accessible from normal-world DXE, which
-is why AARCH64 needs the two modes above rather than X64's direct reuse.
+TrustZone and its firmware volume is not accessible from normal-world DXE.
+That's why AARCH64 single-copy mode needs the MM image provider.
 
 ## Module Summary
 
@@ -213,11 +192,11 @@ is why AARCH64 needs the two modes above rather than X64's direct reuse.
 |--------------------------------|-----------------|:---:|:-------:|
 | `OneCryptoBinStandaloneMm`     | `MM_STANDALONE` |  ✓  |    ✓    |
 | `OneCryptoBinSupvMm`           | `MM_STANDALONE` |  ✓  |         |
-| `OneCryptoBinDxe`              | `DXE_DRIVER`    |     |    ✓    |
+| `OneCryptoBinDxe`              | `DXE_DRIVER`    |  ✓  |    ✓    |
 | `OneCryptoLoaderStandaloneMm`  | `MM_STANDALONE` |  ✓  |    ✓    |
 | `OneCryptoLoaderSupvMm`        | `MM_STANDALONE` |  ✓  |         |
 | `OneCryptoLoaderDxe`           | `DXE_DRIVER`    |  ✓  |         |
-| `OneCryptoLoaderDxeByProtocol` | `DXE_DRIVER`    |     |    ✓    |
+| `OneCryptoLoaderDxeByProtocol` | `DXE_DRIVER`    |  ✓  |    ✓    |
 
 Single-copy mode modules on AARCH64:
 
