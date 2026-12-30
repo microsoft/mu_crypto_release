@@ -158,7 +158,7 @@ def get_file_layout(workspace, arch, target, toolchain):
     Architecture-specific OneCrypto layouts:
     - IA32: MbedTlsCryptoPei only
     - AARCH64: OneCryptoBinDxe, OneCryptoBinDxeLoader, OneCryptoBinStandaloneMm, OneCryptoBinStandaloneMmLoader
-    - X64: OneCryptoBinLoader, OneCryptoBinStandaloneMm, OneCryptoBinStandaloneMmLoader, OneCryptoBinSupvMm, OneCryptoBinSupvMmLoader
+    - X64: DXE, Standalone MM, and Supervisor MM binaries and their loaders
 
     Args:
         arch: Architecture (X64, AARCH64)
@@ -199,13 +199,20 @@ def get_file_layout(workspace, arch, target, toolchain):
             ],
         }
 
+    dxe_bin_dir = f"{package_build_dir}/OneCryptoBin/OneCryptoBinDxe"
+    dxe_bin_files = [
+        *driver_files(dxe_bin_dir, "OneCryptoBinDxe", "OneCryptoBinDxe"),
+        (f"{workspace}/OneCryptoPkg/OneCryptoBin/Integration/OneCryptoBinDxe.inf", "OneCryptoBinDxe.inf"),
+    ]
+    dxe_bin_sbom = (f"{dxe_bin_dir}/OUTPUT/OneCryptoBinDxe.cdx.json", "OneCryptoBinDxe.cdx.json")
+    dxe_protocol_loader = "OneCryptoLoaderDxeByProtocol"
+    dxe_protocol_loader_dir = f"{package_build_dir}/OneCryptoLoaders/{dxe_protocol_loader}"
+
     if arch == "AARCH64":
         return {
             **mbed_tls_crypto_pei,
             "OneCryptoBin": [
-                # OneCryptoBinDxe
-                *driver_files(f"{package_build_dir}/OneCryptoBin/OneCryptoBinDxe", "OneCryptoBinDxe", "OneCryptoBinDxe"),
-                (f"{workspace}/OneCryptoPkg/OneCryptoBin/Integration/OneCryptoBinDxe.inf", "OneCryptoBinDxe.inf"),
+                *dxe_bin_files,
                 # OneCryptoBinStandaloneMm
                 *driver_files(f"{package_build_dir}/OneCryptoBin/OneCryptoBinStandaloneMm", "OneCryptoBinStandaloneMm", "OneCryptoBinStandaloneMm"),
                 (f"{workspace}/OneCryptoPkg/OneCryptoBin/Integration/OneCryptoBinStandaloneMm.inf", "OneCryptoBinStandaloneMm.inf"),
@@ -213,7 +220,7 @@ def get_file_layout(workspace, arch, target, toolchain):
             "OneCryptoLoaders": [
                 # OneCryptoBinDxeLoader: direct/two-copy loader packaged as OneCryptoLoaderDxe (default;
                 # consumes OneCryptoBinDxe's private protocol). Two-copy platforms reference this name.
-                *driver_files(f"{package_build_dir}/OneCryptoLoaders/OneCryptoLoaderDxeByProtocol", "OneCryptoLoaderDxe", "OneCryptoLoaderDxe"),
+                *driver_files(dxe_protocol_loader_dir, dxe_protocol_loader, "OneCryptoLoaderDxe"),
                 (f"{workspace}/OneCryptoPkg/OneCryptoLoaders/Integration/OneCryptoLoaderDxe.inf", "OneCryptoLoaderDxe.inf"),
                 # Single-copy DXE loader: fetches the OneCrypto image from StandaloneMM. Packaged under
                 # its own name so single-copy platforms opt in explicitly (see OneCryptoImageProviderStandaloneMm).
@@ -228,7 +235,7 @@ def get_file_layout(workspace, arch, target, toolchain):
             ],
             "BuildInfo": [
                 (f"{build_output}/BUILD_REPORT.TXT", "BUILD_REPORT.TXT"),
-                (f"{package_build_dir}/OneCryptoBin/OneCryptoBinDxe/OUTPUT/OneCryptoBinDxe.cdx.json", "OneCryptoBinDxe.cdx.json"),
+                dxe_bin_sbom,
                 (f"{package_build_dir}/OneCryptoBin/OneCryptoBinStandaloneMm/OUTPUT/OneCryptoBinStandaloneMm.cdx.json", "OneCryptoBinStandaloneMm.cdx.json"),
             ],
         }
@@ -236,6 +243,7 @@ def get_file_layout(workspace, arch, target, toolchain):
         return {
             **mbed_tls_crypto_pei,
             "OneCryptoBin": [
+                *dxe_bin_files,
                 # OneCryptoBinStandaloneMm
                 *driver_files(f"{package_build_dir}/OneCryptoBin/OneCryptoBinStandaloneMm", "OneCryptoBinStandaloneMm", "OneCryptoBinStandaloneMm"),
                 (f"{workspace}/OneCryptoPkg/OneCryptoBin/Integration/OneCryptoBinStandaloneMm.inf", "OneCryptoBinStandaloneMm.inf"),
@@ -247,6 +255,8 @@ def get_file_layout(workspace, arch, target, toolchain):
                 # OneCryptoBinLoader (OneCryptoLoaderDxe)
                 *driver_files(f"{package_build_dir}/OneCryptoLoaders/OneCryptoLoaderDxe", "OneCryptoLoaderDxe", "OneCryptoLoaderDxe"),
                 (f"{workspace}/OneCryptoPkg/OneCryptoLoaders/Integration/OneCryptoLoaderDxe.inf", "OneCryptoLoaderDxe.inf"),
+                *driver_files(dxe_protocol_loader_dir, dxe_protocol_loader, dxe_protocol_loader),
+                (f"{workspace}/OneCryptoPkg/OneCryptoLoaders/Integration/{dxe_protocol_loader}.inf", f"{dxe_protocol_loader}.inf"),
                 # OneCryptoBinStandaloneMmLoader (OneCryptoLoaderStandaloneMm)
                 *driver_files(f"{package_build_dir}/OneCryptoLoaders/OneCryptoLoaderStandaloneMm", "OneCryptoLoaderStandaloneMm", "OneCryptoLoaderStandaloneMm"),
                 (f"{workspace}/OneCryptoPkg/OneCryptoLoaders/Integration/OneCryptoLoaderStandaloneMm.inf", "OneCryptoLoaderStandaloneMm.inf"),
@@ -256,6 +266,7 @@ def get_file_layout(workspace, arch, target, toolchain):
             ],
             "BuildInfo": [
                 (f"{build_output}/BUILD_REPORT.TXT", "BUILD_REPORT.TXT"),
+                dxe_bin_sbom,
                 (f"{package_build_dir}/OneCryptoBin/OneCryptoBinStandaloneMm/OUTPUT/OneCryptoBinStandaloneMm.cdx.json", "OneCryptoBinStandaloneMm.cdx.json"),
                 (f"{package_build_dir}/OneCryptoBin/OneCryptoBinSupvMm/OUTPUT/OneCryptoBinSupvMm.cdx.json", "OneCryptoBinSupvMm.cdx.json"),
             ],

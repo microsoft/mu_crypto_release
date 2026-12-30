@@ -283,6 +283,20 @@ class SbomInserterTests(unittest.TestCase):
                     self.assertFalse(any(destination.endswith(".spdx.xml")
                                          for _, destination in layout["BuildInfo"]))
 
+    def test_x64_bundle_includes_native_dxe_pair_without_replacing_mm_loader(self):
+        for target in ("DEBUG", "RELEASE"):
+            with self.subTest(target=target):
+                layout = get_file_layout(".", "X64", target, "CLANGPDB")
+                extensions = (".inf", ".efi", ".depex", ".pdb") if target == "DEBUG" else (".inf", ".efi", ".depex")
+                for folder, driver in (
+                    ("OneCryptoBin", "OneCryptoBinDxe"),
+                    ("OneCryptoLoaders", "OneCryptoLoaderDxeByProtocol"),
+                    ("OneCryptoLoaders", "OneCryptoLoaderDxe"),
+                ):
+                    files = [Path(destination).suffix for source, destination in layout[folder]
+                             if Path(destination).stem == driver and Path(source).name == destination]
+                    self.assertCountEqual(files, extensions)
+
     def test_invalid_openssl_source_override_fails_before_insertion(self):
         with patch.object(SbomInserter, "write_sbom_section") as insert:
             with self.assertLogs(level="WARNING"), self.assertRaisesRegex(ValueError, "OpenSSL source repository"):
