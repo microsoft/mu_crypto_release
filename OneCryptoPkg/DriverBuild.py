@@ -312,6 +312,7 @@ class PlatformBuilder(UefiBuilder, BuildSettingsManager):
                                 "EFI_NAME": efi_name,
                                 "VERSION": self.version,
                                 "TOOL_CHAIN_TAG": toolchain,
+                                "NON_ACCEL": self.env.GetBuildValue("NON_ACCEL", target),
                                 "RELEASE_CHANNEL": self.release_channel,
                                 "RELEASE_TAG": self.release_tag,
                                 "OPENSSL_SOURCE_REPOSITORY": self.openssl_source_repository

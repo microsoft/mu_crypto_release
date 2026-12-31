@@ -55,8 +55,9 @@ unsupported origins are omitted from repository references with a warning.
 Native `externalReferences` of type `vcs` link to the source repository at
 the actual checked-out commit. A reference of type `build-system` links to
 the GitHub run when available. Namespaced `properties` retain the commit SHA,
-tracked-change status, release tag, EFI filename, architecture, target, and
-toolchain. Untracked files are not included in the dirty check. These are
+tracked-change status, release tag, EFI filename, architecture, target,
+toolchain, and OpenSSL library variant. Untracked files are not included in
+the dirty check. These are
 informational claims, not signed build attestations.
 
 The OpenSSL component records its configured origin and
@@ -101,6 +102,7 @@ supplier, URL, or placeholder property.
 | OneCrypto | `onecrypto:build:architecture` | Target CPU architecture |
 | OneCrypto | `onecrypto:build:target` | Compiler configuration: `DEBUG` or `RELEASE`, not release channel |
 | OneCrypto | `onecrypto:build:toolchain` | Selected build toolchain, not a measured compiler version |
+| OneCrypto | `onecrypto:build:variant` | `accelerated` (assembly-optimized OpenSSL) or `non-accelerated` (pure C, `NON_ACCEL=TRUE`) |
 | OpenSSL | `onecrypto:source:repository-basis` | `configured origin` or `explicit build argument` |
 | OpenSSL | `onecrypto:source:configured-origin` | OpenSSL checkout's Git origin |
 | OpenSSL | `onecrypto:source:declared-repository` | OpenSSL URL declared in `.gitmodules` |

@@ -118,6 +118,14 @@ class SbomInserter(IUefiHelperPlugin):
         with Repo(ws) as repo:
             return str(repo.is_dirty(untracked_files=False)).lower()
     
+    @staticmethod
+    def get_build_variant(non_accel) -> str:
+        """Map the NON_ACCEL define to the OpenSSL library variant selected by OneCryptoPkg.dsc."""
+        # Matches EDK2 boolean expression forms for `$(NON_ACCEL) == TRUE`.
+        if str(non_accel or "").strip().upper() in ("TRUE", "1"):
+            return "non-accelerated"
+        return "accelerated"
+
     @staticmethod    
     def create_sbom(ws: Path, efi_file: Path, sbom_data: dict):
         """Creates an SBOM for the given OneCryptoBin EFI File.
@@ -135,6 +143,7 @@ class SbomInserter(IUefiHelperPlugin):
                 - "EFI_NAME": The name of the OneCrypto Binary EFI file.
                 - "VERSION": The current One Crypto Version.
                 - "TOOL_CHAIN_TAG": The toolchain tag used for the build (e.g., "CLANGPDB").
+                - "NON_ACCEL": Optional NON_ACCEL build define passed to OneCryptoPkg.dsc.
                 - "RELEASE_CHANNEL": development, beta, or stable (default: development).
                 - "RELEASE_TAG": Optional original release tag.
                 - "OPENSSL_SOURCE_REPOSITORY": Optional explicit OpenSSL source GitHub URL.
@@ -196,6 +205,7 @@ class SbomInserter(IUefiHelperPlugin):
                 "onecrypto:build:architecture": sbom_data["ARCHITECTURE"],
                 "onecrypto:build:target": sbom_data["TARGET"],
                 "onecrypto:build:toolchain": sbom_data["TOOL_CHAIN_TAG"],
+                "onecrypto:build:variant": SbomInserter.get_build_variant(sbom_data.get("NON_ACCEL")),
             }.items() if value != "NOASSERTION"
         )
         if metadata["build_url"] != "NOASSERTION":
