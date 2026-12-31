@@ -1,33 +1,107 @@
 /** @file
   DXE Entry Point for OneCryptoBin.
 
-  This file implements the DXE driver entry point that installs the private protocol
-  for protocol-based DXE loaders to discover the crypto binary.  This approach is
-  used on AARCH64 (and optionally X64) where due to the seperation between secure
-  world and normal world. This option allows for the phase to include the Crypto
-  Binary as a Dxe Binary that can be found by a load-by-protocol loader in the same
-  environment.
+  OneCryptoBinDxe is a self-contained DXE driver: it supplies the OneCrypto
+  dependencies from DXE services, initializes the crypto protocol in place, and
+  installs gOneCryptoProtocolGuid directly. No separate DXE loader is required.
 
   Copyright (C) Microsoft Corporation
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
 #include <Uefi.h>
-#include <Library/UefiBootServicesTableLib.h>
+#include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
+#include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/OneCrypto.h>
+#include <Protocol/Rng.h>
 
 #include "OneCryptoBin.h"
 
+//
+// The dependency table and protocol must persist for as long as crypto is used.
+//
+STATIC ONE_CRYPTO_DEPENDENCIES  mOneCryptoDepends;
+STATIC EFI_RNG_PROTOCOL         *mRngProtocol = NULL;
+
 /**
-  DXE Entry Point for the Shared Crypto DXE Driver.
+  Allocate boot services pool memory for the crypto library.
+
+  @param[in] AllocationSize  Number of bytes to allocate.
+
+  @return Pointer to the allocated buffer, or NULL on failure.
+**/
+STATIC
+VOID *
+EFIAPI
+OneCryptoBinDxeAllocatePool (
+  IN UINTN  AllocationSize
+  )
+{
+  VOID  *Buffer;
+
+  if (EFI_ERROR (gBS->AllocatePool (EfiBootServicesData, AllocationSize, &Buffer))) {
+    return NULL;
+  }
+
+  return Buffer;
+}
+
+/**
+  Free pool memory allocated by OneCryptoBinDxeAllocatePool.
+
+  @param[in] Buffer  Buffer to free.
+**/
+STATIC
+VOID
+EFIAPI
+OneCryptoBinDxeFreePool (
+  IN VOID  *Buffer
+  )
+{
+  if (Buffer != NULL) {
+    gBS->FreePool (Buffer);
+  }
+}
+
+/**
+  Get a 64-bit random number from EFI_RNG_PROTOCOL, locating it on first use.
+
+  @param[out] Rand  Receives the random number.
+
+  @retval TRUE   A random number was generated.
+  @retval FALSE  Generation failed.
+**/
+STATIC
+BOOLEAN
+EFIAPI
+OneCryptoBinDxeGetRandomNumber64 (
+  OUT UINT64  *Rand
+  )
+{
+  if (Rand == NULL) {
+    return FALSE;
+  }
+
+  if ((mRngProtocol == NULL) &&
+      EFI_ERROR (gBS->LocateProtocol (&gEfiRngProtocolGuid, NULL, (VOID **)&mRngProtocol)))
+  {
+    return FALSE;
+  }
+
+  return !EFI_ERROR (mRngProtocol->GetRNG (mRngProtocol, NULL, sizeof (UINT64), (UINT8 *)Rand));
+}
+
+/**
+  DXE Entry Point for the OneCrypto DXE Driver.
 
   @param[in] ImageHandle      The firmware allocated handle for the EFI image.
   @param[in] SystemTable      A pointer to the EFI System Table.
 
-  @retval EFI_SUCCESS         The entry point executed successfully.
+  @retval EFI_SUCCESS          The OneCrypto protocol was installed.
   @retval EFI_OUT_OF_RESOURCES Failed to allocate memory.
-  @retval other               Error returned by protocol installation.
+  @retval other                Error returned by crypto initialization or
+                               protocol installation.
 **/
 EFI_STATUS
 EFIAPI
@@ -36,44 +110,58 @@ DxeEntry (
   IN EFI_SYSTEM_TABLE  *SystemTable
   )
 {
-  EFI_STATUS                       Status;
-  EFI_HANDLE                       Handle;
-  ONE_CRYPTO_CONSTRUCTOR_PROTOCOL  *ProtocolInstance;
+  EFI_STATUS  Status;
+  EFI_HANDLE  Handle;
+  VOID        *Crypto;
+  UINT32      CryptoSize;
 
-  Handle = NULL;
+  mOneCryptoDepends.Major        = ONE_CRYPTO_DEPENDENCIES_VERSION_MAJOR;
+  mOneCryptoDepends.Minor        = ONE_CRYPTO_DEPENDENCIES_VERSION_MINOR;
+  mOneCryptoDepends.Reserved     = 0;
+  mOneCryptoDepends.AllocatePool = OneCryptoBinDxeAllocatePool;
+  mOneCryptoDepends.FreePool     = OneCryptoBinDxeFreePool;
+  //
+  // This module links the platform DebugLib directly, so the table uses it too.
+  //
+  mOneCryptoDepends.DebugPrint        = DebugPrint;
+  mOneCryptoDepends.GetTime           = SystemTable->RuntimeServices->GetTime;
+  mOneCryptoDepends.GetRandomNumber64 = OneCryptoBinDxeGetRandomNumber64;
+  //
+  // Only HTTP / QUIC / CMP sleep, none of which are used by UEFI firmware.
+  //
+  mOneCryptoDepends.MicroSecondDelay = gBS->Stall;
 
-  Status = gBS->AllocatePool (
-                  EfiBootServicesData,
-                  sizeof (ONE_CRYPTO_CONSTRUCTOR_PROTOCOL),
-                  (VOID **)&ProtocolInstance
-                  );
+  CryptoSize = 0;
+  Status     = NoSetupCryptoEntry (&mOneCryptoDepends, NULL, &CryptoSize);
+  if ((Status != EFI_BUFFER_TOO_SMALL) || (CryptoSize == 0)) {
+    return EFI_UNSUPPORTED;
+  }
 
-  if (EFI_ERROR (Status) || (ProtocolInstance == NULL)) {
-    DEBUG ((DEBUG_ERROR, "OneCryptoBinDxe: Failed to allocate protocol instance\n"));
+  Crypto = OneCryptoBinDxeAllocatePool (CryptoSize);
+  if (Crypto == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
 
-  ProtocolInstance->Signature = ONE_CRYPTO_CONSTRUCTOR_PROTOCOL_SIGNATURE;
-  ProtocolInstance->Version   = ONE_CRYPTO_CONSTRUCTOR_PROTOCOL_VERSION;
   //
   // Use NoSetupCryptoEntry because DxeEntry is called by the standard UEFI loader,
   // which has already executed library constructors (including BaseCryptInit).
   //
-  ProtocolInstance->Entry = NoSetupCryptoEntry;
-
-  Status = gBS->InstallProtocolInterface (
-                  &Handle,
-                  &gOneCryptoPrivateProtocolGuid,
-                  EFI_NATIVE_INTERFACE,
-                  ProtocolInstance
-                  );
-
+  Status = NoSetupCryptoEntry (&mOneCryptoDepends, &Crypto, &CryptoSize);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "OneCryptoBinDxe: Failed to install private protocol: %r\n", Status));
-    gBS->FreePool (ProtocolInstance);
+    OneCryptoBinDxeFreePool (Crypto);
     return Status;
   }
 
-  DEBUG ((DEBUG_INFO, "OneCryptoBinDxe: Private protocol installed successfully\n"));
-  return EFI_SUCCESS;
+  Handle = NULL;
+  Status = gBS->InstallProtocolInterface (
+                  &Handle,
+                  &gOneCryptoProtocolGuid,
+                  EFI_NATIVE_INTERFACE,
+                  Crypto
+                  );
+  if (EFI_ERROR (Status)) {
+    OneCryptoBinDxeFreePool (Crypto);
+  }
+
+  return Status;
 }

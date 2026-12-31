@@ -20,8 +20,9 @@ On X64, the DXE Loader (`OneCryptoLoaderDxe`) calls `LoadImage()` on the
 and mappings, then parses the PE/COFF exports to find and invoke `CryptoEntry`.
 
 AARCH64 cannot read the secure-world FV from DXE, so it either ships a dedicated
-`DXE_DRIVER` Bin (dual-copy) or fetches the image from MM over
-`EFI_MM_COMMUNICATION2_PROTOCOL` (single-copy). See
+`DXE_DRIVER` Bin (dual-copy, or DXE-only when there is no platform-controlled
+MM) or fetches the image from MM over `EFI_MM_COMMUNICATION2_PROTOCOL`
+(single-copy). See
 [Architecture.md](Architecture.md) for the full breakdown.
 
 ## Why are there both SetupEntry and NoSetupEntry in the Crypto Bin?
@@ -29,8 +30,8 @@ AARCH64 cannot read the secure-world FV from DXE, so it either ships a dedicated
 When a Bin module is loaded by the environment it was built for (e.g.
 `OneCryptoBinDxe` dispatched by the DXE dispatcher, or `OneCryptoBinStandaloneMm`
 dispatched by the MM environment), the UEFI loader natively calls all library
-constructors. In this case the Loader invokes `NoSetupEntry` — no additional
-setup is needed.
+constructors. In this case `NoSetupEntry` is used (by the MM Loader, or by
+`OneCryptoBinDxe` itself) — no additional setup is needed.
 
 When a Loader loads a Bin from a **different phase** (e.g. `OneCryptoLoaderDxe`
 on X64 loading the `MM_STANDALONE` binary via `LoadImage()`), the library
@@ -39,7 +40,7 @@ not match the executing environment. The Loader must call `SetupEntry` instead,
 which manually initializes the library constructors before providing the crypto
 protocol.
 
-## Why are there multiple DXE Loaders (OneCryptoLoaderDxe, OneCryptoLoaderDxeByProtocol, OneCryptoLoaderDxeFromMm)?
+## Why are there multiple DXE Loaders (OneCryptoLoaderDxe, OneCryptoLoaderDxeFromMm)?
 
 They serve different architectures with fundamentally different loading
 strategies:
@@ -48,10 +49,10 @@ strategies:
   `GetSectionFromAnyFv()`, `LoadImage()`s it, and resolves `CryptoEntry` from the
   PE/COFF exports. Cross-phase, so it uses `SetupEntry` to run constructors.
 
-- **`OneCryptoLoaderDxeByProtocol`** (AARCH64): the Bin is a native `DXE_DRIVER`
-  (`OneCryptoBinDxe`) already dispatched by DXE, so the loader just calls
-  `LocateProtocol()` on `gOneCryptoPrivateProtocolGuid`. No `LoadImage()` or
-  PE/COFF parsing, and `NoSetupEntry` since constructors already ran.
+- **No loader** (`OneCryptoBinDxe`; AARCH64 DXE-only and dual-copy): the Bin
+  is a native `DXE_DRIVER` dispatched by DXE, so it injects its own dependencies,
+  uses `NoSetupEntry` since constructors already ran, and installs
+  `gOneCryptoProtocolGuid` itself.
 
 - **`OneCryptoLoaderDxeFromMm`** (AARCH64 single-copy): DXE cannot read the
   secure-world FV, so it requests the image bytes from

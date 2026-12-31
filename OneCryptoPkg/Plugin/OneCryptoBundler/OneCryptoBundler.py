@@ -157,7 +157,7 @@ def get_file_layout(workspace, arch, target, toolchain):
 
     Architecture-specific OneCrypto layouts:
     - IA32: MbedTlsCryptoPei only
-    - AARCH64: OneCryptoBinDxe, OneCryptoBinDxeLoader, OneCryptoBinStandaloneMm, OneCryptoBinStandaloneMmLoader
+    - AARCH64: OneCryptoBinDxe, OneCryptoBinStandaloneMm, OneCryptoBinStandaloneMmLoader
     - X64: OneCryptoBinLoader, OneCryptoBinStandaloneMm, OneCryptoBinStandaloneMmLoader, OneCryptoBinSupvMm, OneCryptoBinSupvMmLoader
 
     Args:
@@ -211,10 +211,6 @@ def get_file_layout(workspace, arch, target, toolchain):
                 (f"{workspace}/OneCryptoPkg/OneCryptoBin/Integration/OneCryptoBinStandaloneMm.inf", "OneCryptoBinStandaloneMm.inf"),
             ],
             "OneCryptoLoaders": [
-                # OneCryptoBinDxeLoader: direct/two-copy loader packaged as OneCryptoLoaderDxe (default;
-                # consumes OneCryptoBinDxe's private protocol). Two-copy platforms reference this name.
-                *driver_files(f"{package_build_dir}/OneCryptoLoaders/OneCryptoLoaderDxeByProtocol", "OneCryptoLoaderDxe", "OneCryptoLoaderDxe"),
-                (f"{workspace}/OneCryptoPkg/OneCryptoLoaders/Integration/OneCryptoLoaderDxe.inf", "OneCryptoLoaderDxe.inf"),
                 # Single-copy DXE loader: fetches the OneCrypto image from StandaloneMM. Packaged under
                 # its own name so single-copy platforms opt in explicitly (see OneCryptoImageProviderStandaloneMm).
                 *driver_files(f"{package_build_dir}/OneCryptoLoaders/OneCryptoLoaderDxeFromMm", "OneCryptoLoaderDxeFromMm", "OneCryptoLoaderDxeFromMm"),
