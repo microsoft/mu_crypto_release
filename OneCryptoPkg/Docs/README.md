@@ -48,6 +48,20 @@ To consume OneCryptoPkg in a platform:
    [mu_tiano_platforms](https://github.com/microsoft/mu_tiano_platforms) —
    see PR [#1278](https://github.com/microsoft/mu_tiano_platforms/pull/1278).
 
+### Choosing the X64 DXE loader
+
+Use `OneCryptoLoaders/OneCryptoLoaderDxe.inf` to reuse the platform's MM binary
+in DXE. For a separate native DXE binary, include these two INFs from the X64
+bundle instead:
+
+- `OneCryptoBin/OneCryptoBinDxe.inf`
+- `OneCryptoLoaders/OneCryptoLoaderDxeByProtocol.inf`
+
+Do not include both DXE loaders: each publishes the same public protocol. If
+the platform uses OneCrypto in MM, keep its existing MM binary and loader.
+On AARCH64, the protocol-based loader is still packaged as
+`OneCryptoLoaders/OneCryptoLoaderDxe.inf`.
+
 ## SBOM build identity and release channels
 
 Each OneCrypto Bin EFI contains an LZMA-compressed CycloneDX 1.6 JSON document in

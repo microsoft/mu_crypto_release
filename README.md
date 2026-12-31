@@ -136,8 +136,13 @@ stuart_build -c OneCryptoPkg/DriverBuild.py BLD_*_NON_ACCEL=TRUE TOOL_CHAIN_TAG=
 ### Packaging
 
 After a successful build the OneCryptoBundler plugin automatically produces
-`Build/OneCryptoPkg/OneCrypto-Drivers.zip`. To skip packaging, pass
-`--skip-packaging`:
+`Build/OneCryptoPkg/OneCrypto-Drivers.zip`. The X64 bundle includes the optional
+native DXE pair, `OneCryptoBinDxe` and `OneCryptoLoaderDxeByProtocol`, alongside
+the existing loader that reuses the MM binary. See the
+[platform integration guide](OneCryptoPkg/Docs/README.md#platform-integration)
+for how to select the pair.
+
+To skip packaging, pass `--skip-packaging`:
 
 ```bash
 stuart_build -c OneCryptoPkg/DriverBuild.py --skip-packaging TOOL_CHAIN_TAG=CLANGPDB

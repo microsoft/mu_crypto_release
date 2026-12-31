@@ -12,7 +12,7 @@
 
 [Defines]
   INF_VERSION                    = 0x00010005
-  BASE_NAME                      = OneCryptoLoaderDxe
+  BASE_NAME                      = OneCryptoLoaderDxeByProtocol
   FILE_GUID                      = 7A3E8B2C-5F91-4D6A-B823-1C4F9E0D5A72
   MODULE_TYPE                    = DXE_DRIVER
   VERSION_STRING                 = 1.0
