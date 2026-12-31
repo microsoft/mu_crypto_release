@@ -49,7 +49,8 @@ strategies:
   `GetSectionFromAnyFv()`, `LoadImage()`s it, and resolves `CryptoEntry` from the
   PE/COFF exports. Cross-phase, so it uses `SetupEntry` to run constructors.
 
-- **No loader** (`OneCryptoBinDxe`; AARCH64 DXE-only and dual-copy): the Bin
+- **No loader** (`OneCryptoBinDxe`; DXE-only on X64 or AARCH64, and AARCH64
+  dual-copy): the Bin
   is a native `DXE_DRIVER` dispatched by DXE, so it injects its own dependencies,
   uses `NoSetupEntry` since constructors already ran, and installs
   `gOneCryptoProtocolGuid` itself.

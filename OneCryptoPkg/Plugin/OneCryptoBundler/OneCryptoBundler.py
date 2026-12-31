@@ -158,7 +158,7 @@ def get_file_layout(workspace, arch, target, toolchain):
     Architecture-specific OneCrypto layouts:
     - IA32: MbedTlsCryptoPei only
     - AARCH64: OneCryptoBinDxe, OneCryptoBinStandaloneMm, OneCryptoBinStandaloneMmLoader
-    - X64: OneCryptoBinLoader, OneCryptoBinStandaloneMm, OneCryptoBinStandaloneMmLoader, OneCryptoBinSupvMm, OneCryptoBinSupvMmLoader
+    - X64: OneCryptoBinDxe, OneCryptoBinLoader, OneCryptoBinStandaloneMm, OneCryptoBinStandaloneMmLoader, OneCryptoBinSupvMm, OneCryptoBinSupvMmLoader
 
     Args:
         arch: Architecture (X64, AARCH64)
@@ -232,6 +232,9 @@ def get_file_layout(workspace, arch, target, toolchain):
         return {
             **mbed_tls_crypto_pei,
             "OneCryptoBin": [
+                # OneCryptoBinDxe (self-contained, DXE-only platforms)
+                *driver_files(f"{package_build_dir}/OneCryptoBin/OneCryptoBinDxe", "OneCryptoBinDxe", "OneCryptoBinDxe"),
+                (f"{workspace}/OneCryptoPkg/OneCryptoBin/Integration/OneCryptoBinDxe.inf", "OneCryptoBinDxe.inf"),
                 # OneCryptoBinStandaloneMm
                 *driver_files(f"{package_build_dir}/OneCryptoBin/OneCryptoBinStandaloneMm", "OneCryptoBinStandaloneMm", "OneCryptoBinStandaloneMm"),
                 (f"{workspace}/OneCryptoPkg/OneCryptoBin/Integration/OneCryptoBinStandaloneMm.inf", "OneCryptoBinStandaloneMm.inf"),
@@ -252,6 +255,7 @@ def get_file_layout(workspace, arch, target, toolchain):
             ],
             "BuildInfo": [
                 (f"{build_output}/BUILD_REPORT.TXT", "BUILD_REPORT.TXT"),
+                (f"{package_build_dir}/OneCryptoBin/OneCryptoBinDxe/OUTPUT/OneCryptoBinDxe.cdx.json", "OneCryptoBinDxe.cdx.json"),
                 (f"{package_build_dir}/OneCryptoBin/OneCryptoBinStandaloneMm/OUTPUT/OneCryptoBinStandaloneMm.cdx.json", "OneCryptoBinStandaloneMm.cdx.json"),
                 (f"{package_build_dir}/OneCryptoBin/OneCryptoBinSupvMm/OUTPUT/OneCryptoBinSupvMm.cdx.json", "OneCryptoBinSupvMm.cdx.json"),
             ],

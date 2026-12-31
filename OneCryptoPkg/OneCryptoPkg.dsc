@@ -257,6 +257,50 @@
       FvLib                        | MdePkg/Library/FvLib/FvLib.inf
   }
 
+  ## OneCryptoBinDxe for X64 DXE-only platforms (no MM)
+  #
+  # Same as the AARCH64 DXE binary: self-contained, installs gOneCryptoProtocolGuid
+  # directly with no separate DXE loader.
+  ##
+  OneCryptoPkg/OneCryptoBin/OneCryptoBinDxe.inf {
+    <LibraryClasses>
+      BaseLib                        | MdePkg/Library/BaseLib/BaseLib.inf
+      BaseMemoryLib                  | MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
+      PrintLib                       | MdePkg/Library/BasePrintLib/BasePrintLib.inf
+      PcdLib                         | MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf
+      RegisterFilterLib              | MdePkg/Library/RegisterFilterLibNull/RegisterFilterLibNull.inf
+      SafeIntLib                     | MdePkg/Library/BaseSafeIntLib/BaseSafeIntLib.inf
+      StackCheckLib                  | MdePkg/Library/StackCheckLib/StackCheckLib.inf
+      StackCheckFailureHookLib       | MdePkg/Library/StackCheckFailureHookLibNull/StackCheckFailureHookLibNull.inf
+      BaseCryptLib                   | OpensslPkg/Library/BaseCryptLib/BaseCryptLib.inf
+      TlsLib                         | OpensslPkg/Library/TlsLib/TlsLib.inf
+      IntrinsicLib                   | CryptoPkg/Library/IntrinsicLib/IntrinsicLib.inf
+      OneCryptoCrtLib                | OneCryptoPkg/Library/OneCryptoCrtLib/OneCryptoCrtLib.inf
+      UefiDriverEntryPoint           | MdePkg/Library/UefiDriverEntryPoint/UefiDriverEntryPoint.inf
+      UefiBootServicesTableLib       | MdePkg/Library/UefiBootServicesTableLib/UefiBootServicesTableLib.inf
+      #
+      # DebugLib goes straight to the Advanced Logger here instead of through
+      # DebugLibOnOneCrypto; the dependency table DebugPrint points at it too.
+      #
+      DebugLib                       | AdvLoggerPkg/Library/BaseDebugLibAdvancedLogger/BaseDebugLibAdvancedLogger.inf
+      DebugPrintErrorLevelLib        | MdePkg/Library/BaseDebugPrintErrorLevelLib/BaseDebugPrintErrorLevelLib.inf
+      AdvancedLoggerLib              | AdvLoggerPkg/Library/AdvancedLoggerLib/Dxe/AdvancedLoggerLib.inf
+      AssertLib                      | AdvLoggerPkg/Library/AssertLib/AssertLib.inf
+      #############################################################################
+      ## Crypto Provider
+      #############################################################################
+      FltUsedLib                     | MsCorePkg/Library/FltUsedLib/FltUsedLib.inf
+      RealTimeClockLib               | OneCryptoPkg/Library/RealTimeClockLibOnOneCrypto/RealTimeClockLibOnOneCrypto.inf
+      MemoryAllocationLib            | OneCryptoPkg/Library/MemoryAllocationLibOnOneCrypto/MemoryAllocationLibOnOneCrypto.inf
+      RngLib                         | OneCryptoPkg/Library/RngLibOnOneCrypto/RngLibOnOneCrypto.inf
+      TimerLib                       | OneCryptoPkg/Library/TimerLibOnOneCrypto/TimerLibOnOneCrypto.inf
+    !if $(NON_ACCEL) == TRUE
+      OpensslLib                     | OpensslPkg/Library/OpensslLib/OpensslLibFull.inf
+    !else
+      OpensslLib                     | OpensslPkg/Library/OpensslLib/OpensslLibFullAccel.inf
+    !endif
+  }
+
 [Components.AARCH64]
 
   ## OneCryptBin meant for StandaloneMm

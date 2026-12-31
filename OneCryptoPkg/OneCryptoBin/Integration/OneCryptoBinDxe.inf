@@ -2,8 +2,8 @@
 #  Self-contained OneCrypto DXE driver. It initializes OneCrypto in DXE and
 #  installs gOneCryptoProtocolGuid directly; no separate DXE loader is needed.
 #
-#  Use it on AARCH64 platforms with no MM environment, or where MM is not
-#  platform controlled. AARCH64 platforms with MM may also pair it with a
+#  Use it on X64 or AARCH64 platforms with no MM environment, or where MM is
+#  not platform controlled. AARCH64 platforms with MM may also pair it with a
 #  secure world OneCryptoBinStandaloneMm (dual-copy).
 #
 #  Copyright (c) Microsoft Corporation.

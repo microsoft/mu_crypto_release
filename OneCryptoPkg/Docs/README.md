@@ -24,7 +24,7 @@ BaseCryptLib, TlsLib, and OpenSSL. A Loader module discovers the Bin, injects
 platform dependencies (memory allocation, debug output, RNG, timers) via
 `OneCryptoCrtLib`, and installs the public `gOneCryptoProtocolGuid`.
 
-DXE-only platforms (no MM, or MM not platform controlled) on AARCH64
+DXE-only platforms (no MM, or MM not platform controlled) on X64 or AARCH64
 are the exception: `OneCryptoBinDxe` is
 self-contained. It injects its own dependencies and installs
 `gOneCryptoProtocolGuid` directly, so no DXE Loader is needed.
