@@ -257,6 +257,50 @@
       FvLib                        | MdePkg/Library/FvLib/FvLib.inf
   }
 
+  ## OneCryptoBinDxe for X64 DXE-only platforms (no MM)
+  #
+  # Same as the AARCH64 DXE binary: self-contained, installs gOneCryptoProtocolGuid
+  # directly with no separate DXE loader.
+  ##
+  OneCryptoPkg/OneCryptoBin/OneCryptoBinDxe.inf {
+    <LibraryClasses>
+      BaseLib                        | MdePkg/Library/BaseLib/BaseLib.inf
+      BaseMemoryLib                  | MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
+      PrintLib                       | MdePkg/Library/BasePrintLib/BasePrintLib.inf
+      PcdLib                         | MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf
+      RegisterFilterLib              | MdePkg/Library/RegisterFilterLibNull/RegisterFilterLibNull.inf
+      SafeIntLib                     | MdePkg/Library/BaseSafeIntLib/BaseSafeIntLib.inf
+      StackCheckLib                  | MdePkg/Library/StackCheckLib/StackCheckLib.inf
+      StackCheckFailureHookLib       | MdePkg/Library/StackCheckFailureHookLibNull/StackCheckFailureHookLibNull.inf
+      BaseCryptLib                   | OpensslPkg/Library/BaseCryptLib/BaseCryptLib.inf
+      TlsLib                         | OpensslPkg/Library/TlsLib/TlsLib.inf
+      IntrinsicLib                   | CryptoPkg/Library/IntrinsicLib/IntrinsicLib.inf
+      OneCryptoCrtLib                | OneCryptoPkg/Library/OneCryptoCrtLib/OneCryptoCrtLib.inf
+      UefiDriverEntryPoint           | MdePkg/Library/UefiDriverEntryPoint/UefiDriverEntryPoint.inf
+      UefiBootServicesTableLib       | MdePkg/Library/UefiBootServicesTableLib/UefiBootServicesTableLib.inf
+      #
+      # DebugLib goes straight to the Advanced Logger here instead of through
+      # DebugLibOnOneCrypto; the dependency table DebugPrint points at it too.
+      #
+      DebugLib                       | AdvLoggerPkg/Library/BaseDebugLibAdvancedLogger/BaseDebugLibAdvancedLogger.inf
+      DebugPrintErrorLevelLib        | MdePkg/Library/BaseDebugPrintErrorLevelLib/BaseDebugPrintErrorLevelLib.inf
+      AdvancedLoggerLib              | AdvLoggerPkg/Library/AdvancedLoggerLib/Dxe/AdvancedLoggerLib.inf
+      AssertLib                      | AdvLoggerPkg/Library/AssertLib/AssertLib.inf
+      #############################################################################
+      ## Crypto Provider
+      #############################################################################
+      FltUsedLib                     | MsCorePkg/Library/FltUsedLib/FltUsedLib.inf
+      RealTimeClockLib               | OneCryptoPkg/Library/RealTimeClockLibOnOneCrypto/RealTimeClockLibOnOneCrypto.inf
+      MemoryAllocationLib            | OneCryptoPkg/Library/MemoryAllocationLibOnOneCrypto/MemoryAllocationLibOnOneCrypto.inf
+      RngLib                         | OneCryptoPkg/Library/RngLibOnOneCrypto/RngLibOnOneCrypto.inf
+      TimerLib                       | OneCryptoPkg/Library/TimerLibOnOneCrypto/TimerLibOnOneCrypto.inf
+    !if $(NON_ACCEL) == TRUE
+      OpensslLib                     | OpensslPkg/Library/OpensslLib/OpensslLibFull.inf
+    !else
+      OpensslLib                     | OpensslPkg/Library/OpensslLib/OpensslLibFullAccel.inf
+    !endif
+  }
+
 [Components.AARCH64]
 
   ## OneCryptBin meant for StandaloneMm
@@ -365,20 +409,21 @@
   #############################################################################
   ## AARCH64 OneCryptoBin START
   ##
-  ## AARCH64 requires 4 binaries instead of the normal 3 for X64:
-  ##   1. OneCryptoBinDxe            - DXE binary that installs private protocol
-  ##   2. OneCryptoLoaderDxeProtocol - DXE loader (consumes private protocol)
-  ##   3. OneCryptoBinStandaloneMm   - MM binary for secure world
-  ##   4. OneCryptoLoaderStandaloneMm - MM loader
+  ## AARCH64 binaries:
+  ##   1. OneCryptoBinDxe             - self-contained DXE driver that installs gOneCryptoProtocolGuid
+  ##   2. OneCryptoBinStandaloneMm    - MM binary for secure world
+  ##   3. OneCryptoLoaderStandaloneMm - MM loader
   ##
-  ## This is because the DXE loader cannot locate the StMM binary due to
-  ## secure world layout differences on AARCH64.
+  ## Platforms with no MM, or where MM is not platform controlled, use only
+  ## OneCryptoBinDxe. Platforms with MM add 2 and 3 (dual-copy) or use the
+  ## single-copy loaders below, because the DXE loader cannot locate the StMM
+  ## binary due to secure world layout differences on AARCH64.
   #############################################################################
 
   ## OneCryptoBinDxe for AARCH64
   #
   # This binary provides the crypto for DXE phase on AARCH64 platforms.
-  # It installs gOneCryptoPrivateProtocolGuid for the protocol-based loader.
+  # It is self-contained and installs gOneCryptoProtocolGuid directly.
   ##
   OneCryptoPkg/OneCryptoBin/OneCryptoBinDxe.inf {
     <LibraryClasses>
@@ -396,12 +441,19 @@
       OneCryptoCrtLib                | OneCryptoPkg/Library/OneCryptoCrtLib/OneCryptoCrtLib.inf
       UefiDriverEntryPoint           | MdePkg/Library/UefiDriverEntryPoint/UefiDriverEntryPoint.inf
       UefiBootServicesTableLib       | MdePkg/Library/UefiBootServicesTableLib/UefiBootServicesTableLib.inf
+      #
+      # DebugLib goes straight to the Advanced Logger here instead of through
+      # DebugLibOnOneCrypto; the dependency table DebugPrint points at it too.
+      #
+      DebugLib                       | AdvLoggerPkg/Library/BaseDebugLibAdvancedLogger/BaseDebugLibAdvancedLogger.inf
+      DebugPrintErrorLevelLib        | MdePkg/Library/BaseDebugPrintErrorLevelLib/BaseDebugPrintErrorLevelLib.inf
+      AdvancedLoggerLib              | AdvLoggerPkg/Library/AdvancedLoggerLib/Dxe/AdvancedLoggerLib.inf
+      AssertLib                      | AdvLoggerPkg/Library/AssertLib/AssertLib.inf
       #############################################################################
       ## Crypto Provider
       #############################################################################
       FltUsedLib                     | MsCorePkg/Library/FltUsedLib/FltUsedLib.inf
       RealTimeClockLib               | OneCryptoPkg/Library/RealTimeClockLibOnOneCrypto/RealTimeClockLibOnOneCrypto.inf
-      DebugLib                       | OneCryptoPkg/Library/DebugLibOnOneCrypto/DebugLibOnOneCrypto.inf
       MemoryAllocationLib            | OneCryptoPkg/Library/MemoryAllocationLibOnOneCrypto/MemoryAllocationLibOnOneCrypto.inf
       RngLib                         | OneCryptoPkg/Library/RngLibOnOneCrypto/RngLibOnOneCrypto.inf
       TimerLib                       | OneCryptoPkg/Library/TimerLibOnOneCrypto/TimerLibOnOneCrypto.inf
@@ -411,34 +463,6 @@
       OpensslLib                     | OpensslPkg/Library/OpensslLib/OpensslLibFullAccel.inf
     !endif
       NULL                           | MdePkg/Library/CompilerIntrinsicsLib/CompilerIntrinsicsLib.inf
-  }
-
-  ## OneCryptoLoaderDxeByProtocol for AARCH64
-  #
-  # This loader consumes gOneCryptoPrivateProtocolGuid installed by OneCryptoBinDxe
-  # and produces gOneCryptoProtocolGuid for consumers.
-  ##
-  OneCryptoPkg/OneCryptoLoaders/OneCryptoLoaderDxeByProtocol.inf {
-    <LibraryClasses>
-      BaseLib                     | MdePkg/Library/BaseLib/BaseLib.inf
-      BaseMemoryLib               | MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
-      PcdLib                      | MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf
-      PrintLib                    | MdePkg/Library/BasePrintLib/BasePrintLib.inf
-      UefiLib                     | MdePkg/Library/UefiLib/UefiLib.inf
-      UefiRuntimeServicesTableLib | MdePkg/Library/UefiRuntimeServicesTableLib/UefiRuntimeServicesTableLib.inf
-      DevicePathLib               | MdePkg/Library/UefiDevicePathLibDevicePathProtocol/UefiDevicePathLibDevicePathProtocol.inf
-      RngLib                      | MdePkg/Library/BaseRngLibNull/BaseRngLibNull.inf # Drivers should use the protocol, GetRandomNumber64 will not work.
-      RegisterFilterLib           | MdePkg/Library/RegisterFilterLibNull/RegisterFilterLibNull.inf
-      HobLib                      | MdePkg/Library/DxeHobLib/DxeHobLib.inf
-      StackCheckFailureHookLib    | MdePkg/Library/StackCheckFailureHookLibNull/StackCheckFailureHookLibNull.inf
-      StackCheckLib               | MdePkg/Library/StackCheckLib/StackCheckLib.inf
-      UefiDriverEntryPoint        | MdePkg/Library/UefiDriverEntryPoint/UefiDriverEntryPoint.inf
-      UefiBootServicesTableLib    | MdePkg/Library/UefiBootServicesTableLib/UefiBootServicesTableLib.inf
-      MemoryAllocationLib         | MdePkg/Library/UefiMemoryAllocationLib/UefiMemoryAllocationLib.inf
-      DebugLib                    | AdvLoggerPkg/Library/BaseDebugLibAdvancedLogger/BaseDebugLibAdvancedLogger.inf
-      DebugPrintErrorLevelLib     | MdePkg/Library/BaseDebugPrintErrorLevelLib/BaseDebugPrintErrorLevelLib.inf
-      AdvancedLoggerLib           | AdvLoggerPkg/Library/AdvancedLoggerLib/Dxe/AdvancedLoggerLib.inf
-      AssertLib                   | AdvLoggerPkg/Library/AssertLib/AssertLib.inf
   }
 
   ## OneCryptoLoaderDxeFromMm for AARCH64

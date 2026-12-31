@@ -24,6 +24,11 @@ BaseCryptLib, TlsLib, and OpenSSL. A Loader module discovers the Bin, injects
 platform dependencies (memory allocation, debug output, RNG, timers) via
 `OneCryptoCrtLib`, and installs the public `gOneCryptoProtocolGuid`.
 
+DXE-only platforms (no MM, or MM not platform controlled) on X64 or AARCH64
+are the exception: `OneCryptoBinDxe` is
+self-contained. It injects its own dependencies and installs
+`gOneCryptoProtocolGuid` directly, so no DXE Loader is needed.
+
 Platform services are injected at runtime through `*OnOneCrypto` shim libraries
 that delegate to `OneCryptoCrtLib`. This avoids hard-linking the crypto binary
 to any specific platform's DebugLib, MemoryAllocationLib, etc.
@@ -38,6 +43,12 @@ To consume OneCryptoPkg in a platform:
 1. **Include the Integration INFs** in your FDF to add the Bin and Loader
    drivers to the firmware volume. Pre-built INFs are in
    `OneCryptoBin/Integration/` and `OneCryptoLoaders/Integration/`.
+   DXE-only platforms include just `OneCryptoBin/OneCryptoBinDxe.inf`.
+   Every module that initializes OneCrypto (`OneCryptoBinDxe` and all
+   Loaders) has a `[Depex]` on `EFI_RNG_PROTOCOL`, so the platform must
+   include an RNG producer in each phase it uses: for example
+   `SecurityPkg/RandomNumberGenerator/RngDxe` for DXE and `RngStandaloneMm`
+   for MM.
 
 2. **Map BaseCryptLib** to
    [`BaseCryptLibOnOneCrypto`](https://github.com/microsoft/mu_basecore/tree/release/202608/CryptoPkg/Library/BaseCryptLibOnOneCrypto)

@@ -1,12 +1,10 @@
 ## @file
-#  This module builds the OneCryptoBinDxe binary that installs a private protocol
-#  for protocol-based DXE loaders to discover.
+#  Self-contained OneCrypto DXE driver. It initializes OneCrypto in DXE and
+#  installs gOneCryptoProtocolGuid directly; no separate DXE loader is needed.
 #
-#  This approach is used on AARCH64 (and optionally X64) where due to limitations
-#  with the AARCH64 environment
-#
-#  This module must have the GUID `A7D8A8E6-2B1C-4D5F-9E3A-1C8F6B2D4E5A`.
-#  Otherwise, the loaders will not be able to locate it.
+#  Use it on X64 or AARCH64 platforms with no MM environment, or where MM is
+#  not platform controlled. AARCH64 platforms with MM may also pair it with a
+#  secure world OneCryptoBinStandaloneMm (dual-copy).
 #
 #  Copyright (c) Microsoft Corporation.
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -28,3 +26,7 @@
 [Binaries]
   PE32|OneCryptoBinDxe.efi
   DXE_DEPEX|OneCryptoBinDxe.depex
+
+[Protocols]
+  gOneCryptoProtocolGuid              ## PRODUCES
+  gEfiRngProtocolGuid                 ## CONSUMES

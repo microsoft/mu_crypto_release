@@ -56,36 +56,26 @@ STATIC ONE_CRYPTO_DEPENDENCIES  *mOneCryptoDepends = NULL;
 // Crypto protocol for the shared library. Using VOID* to be agnostic about protocol structure size/layout.
 STATIC VOID  *mOneCryptoProtocol = NULL;
 
-// Lazy RNG state tracking.
-STATIC EFI_RNG_PROTOCOL  *mCachedRngProtocol = NULL;
+STATIC EFI_RNG_PROTOCOL  *mRngProtocol = NULL;
 
 /**
-  Lazy RNG implementation that locates EFI_RNG_PROTOCOL on first use.
+  Get a 64-bit random number from EFI_RNG_PROTOCOL.
 **/
 BOOLEAN
 EFIAPI
-LazyPlatformGetRandomNumber64 (
+PlatformGetRandomNumber64 (
   OUT UINT64  *Rand
   )
 {
   EFI_STATUS  Status;
 
-  if (Rand == NULL) {
-    DEBUG ((DEBUG_ERROR, "LazyPlatformGetRandomNumber64: Null Rand pointer\n"));
+  if ((Rand == NULL) || (mRngProtocol == NULL)) {
     return FALSE;
   }
 
-  if (mCachedRngProtocol == NULL) {
-    Status = gBS->LocateProtocol (&gEfiRngProtocolGuid, NULL, (VOID **)&mCachedRngProtocol);
-    if (EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_WARN, "LazyPlatformGetRandomNumber64: EFI_RNG_PROTOCOL not available: %r\n", Status));
-      return FALSE;
-    }
-  }
-
-  Status = mCachedRngProtocol->GetRNG (mCachedRngProtocol, NULL, sizeof (UINT64), (UINT8 *)Rand);
+  Status = mRngProtocol->GetRNG (mRngProtocol, NULL, sizeof (UINT64), (UINT8 *)Rand);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "LazyPlatformGetRandomNumber64: GetRNG failed: %r\n", Status));
+    DEBUG ((DEBUG_ERROR, "PlatformGetRandomNumber64: GetRNG failed: %r\n", Status));
     return FALSE;
   }
 
@@ -108,7 +98,7 @@ InstallSharedDependencies (
   OneCryptoDepends->FreePool          = FreePool;
   OneCryptoDepends->DebugPrint        = DebugPrint;
   OneCryptoDepends->GetTime           = gRT->GetTime;
-  OneCryptoDepends->GetRandomNumber64 = LazyPlatformGetRandomNumber64;
+  OneCryptoDepends->GetRandomNumber64 = PlatformGetRandomNumber64;
   OneCryptoDepends->MicroSecondDelay  = gBS->Stall;
 }
 
@@ -771,6 +761,12 @@ DxeEntryPoint (
   SectionSize       = 0;
   CryptoSize        = 0;
   ImageFormat       = ONE_CRYPTO_IMAGE_FORMAT_PE32;
+
+  Status = gBS->LocateProtocol (&gEfiRngProtocolGuid, NULL, (VOID **)&mRngProtocol);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "OneCryptoLoaderDxeFromMm: Failed to locate EFI_RNG_PROTOCOL: %r\n", Status));
+    return Status;
+  }
 
   if (mOneCryptoDepends == NULL) {
     mOneCryptoDepends = AllocatePool (sizeof (*mOneCryptoDepends));
