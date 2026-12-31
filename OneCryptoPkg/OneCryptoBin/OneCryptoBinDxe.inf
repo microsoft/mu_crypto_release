@@ -55,4 +55,4 @@
   gEfiRngProtocolGuid           ## CONSUMES
 
 [Depex]
-  TRUE
+  gEfiRngProtocolGuid

@@ -44,7 +44,8 @@
   gEfiRngProtocolGuid              ## CONSUMES
 
 [Depex]
-  gOneCryptoPrivateProtocolGuid
+  gOneCryptoPrivateProtocolGuid AND
+  gEfiRngProtocolGuid
 
 [BuildOptions]
   GCC:*_GCC5_*_DLINK_FLAGS = -z common-page-size=0x1000

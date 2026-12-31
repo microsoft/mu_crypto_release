@@ -49,7 +49,8 @@
   gOneCryptoImageProviderGuid         ## CONSUMES
 
 [Depex]
-  gEfiMmCommunication2ProtocolGuid
+  gEfiMmCommunication2ProtocolGuid AND
+  gEfiRngProtocolGuid
 
 [BuildOptions]
   GCC:*_CLANGPDB_*_DLINK_FLAGS = /ALIGN:4096

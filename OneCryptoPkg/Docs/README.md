@@ -44,6 +44,11 @@ To consume OneCryptoPkg in a platform:
    drivers to the firmware volume. Pre-built INFs are in
    `OneCryptoBin/Integration/` and `OneCryptoLoaders/Integration/`.
    DXE-only platforms include just `OneCryptoBin/OneCryptoBinDxe.inf`.
+   Every module that initializes OneCrypto (`OneCryptoBinDxe` and all
+   Loaders) has a `[Depex]` on `EFI_RNG_PROTOCOL`, so the platform must
+   include an RNG producer in each phase it uses: for example
+   `SecurityPkg/RandomNumberGenerator/RngDxe` for DXE and `RngStandaloneMm`
+   for MM.
 
 2. **Map BaseCryptLib** to
    [`BaseCryptLibOnOneCrypto`](https://github.com/microsoft/mu_basecore/tree/release/202608/CryptoPkg/Library/BaseCryptLibOnOneCrypto)

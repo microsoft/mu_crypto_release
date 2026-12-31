@@ -65,7 +65,7 @@ OneCryptoBinDxeFreePool (
 }
 
 /**
-  Get a 64-bit random number from EFI_RNG_PROTOCOL, locating it on first use.
+  Get a 64-bit random number from EFI_RNG_PROTOCOL.
 
   @param[out] Rand  Receives the random number.
 
@@ -83,12 +83,6 @@ OneCryptoBinDxeGetRandomNumber64 (
     return FALSE;
   }
 
-  if ((mRngProtocol == NULL) &&
-      EFI_ERROR (gBS->LocateProtocol (&gEfiRngProtocolGuid, NULL, (VOID **)&mRngProtocol)))
-  {
-    return FALSE;
-  }
-
   return !EFI_ERROR (mRngProtocol->GetRNG (mRngProtocol, NULL, sizeof (UINT64), (UINT8 *)Rand));
 }
 
@@ -100,8 +94,8 @@ OneCryptoBinDxeGetRandomNumber64 (
 
   @retval EFI_SUCCESS          The OneCrypto protocol was installed.
   @retval EFI_OUT_OF_RESOURCES Failed to allocate memory.
-  @retval other                Error returned by crypto initialization or
-                               protocol installation.
+  @retval other                Error locating EFI_RNG_PROTOCOL, or returned by
+                               crypto initialization or protocol installation.
 **/
 EFI_STATUS
 EFIAPI
@@ -114,6 +108,14 @@ DxeEntry (
   EFI_HANDLE  Handle;
   VOID        *Crypto;
   UINT32      CryptoSize;
+
+  //
+  // Guaranteed present by the [Depex].
+  //
+  Status = gBS->LocateProtocol (&gEfiRngProtocolGuid, NULL, (VOID **)&mRngProtocol);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
 
   mOneCryptoDepends.Major        = ONE_CRYPTO_DEPENDENCIES_VERSION_MAJOR;
   mOneCryptoDepends.Minor        = ONE_CRYPTO_DEPENDENCIES_VERSION_MINOR;

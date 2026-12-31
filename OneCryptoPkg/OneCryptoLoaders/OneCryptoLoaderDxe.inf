@@ -42,11 +42,7 @@
   gEfiRngProtocolGuid                 ## CONSUMES
 
 [Depex]
-  TRUE
-
-# Using TRUE DEPEX with lazy RNG initialization
-# RNG protocol will be located on first use rather than at driver load time
-# This prevents boot hangs when RNG protocol is not immediately available
+  gEfiRngProtocolGuid
 
 [BuildOptions]
   GCC:*_CLANGPDB_*_DLINK_FLAGS = /ALIGN:4096

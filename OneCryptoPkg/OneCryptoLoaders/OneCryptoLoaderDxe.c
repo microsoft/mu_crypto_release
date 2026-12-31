@@ -42,59 +42,29 @@ ONE_CRYPTO_DEPENDENCIES  *mOneCryptoDepends = NULL;
 //
 VOID  *mOneCryptoProtocol = NULL;
 
-//
-// Lazy RNG state tracking
-//
-STATIC EFI_RNG_PROTOCOL  *mCachedRngProtocol = NULL;
+STATIC EFI_RNG_PROTOCOL  *mRngProtocol = NULL;
 
 /**
- * @brief Lazy RNG implementation that locates EFI_RNG_PROTOCOL on first use
- *
- * This function implements lazy initialization of the RNG protocol to avoid
- * boot-time hangs. It only attempts to locate the protocol when RNG is first
- * needed, and caches the result for subsequent calls.
+ * @brief Get a 64-bit random number from EFI_RNG_PROTOCOL.
  *
  * @param[out] Rand Pointer to buffer to receive the 64-bit random number
  * @return TRUE if random number generated successfully, FALSE otherwise
  */
 BOOLEAN
 EFIAPI
-LazyPlatformGetRandomNumber64 (
+PlatformGetRandomNumber64 (
   OUT UINT64  *Rand
   )
 {
   EFI_STATUS  Status;
 
-  if (Rand == NULL) {
-    DEBUG ((DEBUG_ERROR, "LazyPlatformGetRandomNumber64: Null Rand pointer\n"));
+  if ((Rand == NULL) || (mRngProtocol == NULL)) {
     return FALSE;
   }
 
-  //
-  // Only attempt to locate the RNG protocol once
-  //
-  if (mCachedRngProtocol == NULL) {
-    DEBUG ((DEBUG_INFO, "LazyPlatformGetRandomNumber64: locating EFI_RNG_PROTOCOL\n"));
-
-    Status = gBS->LocateProtocol (
-                    &gEfiRngProtocolGuid,
-                    NULL,
-                    (VOID **)&mCachedRngProtocol
-                    );
-
-    if (EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_WARN, "LazyPlatformGetRandomNumber64: EFI_RNG_PROTOCOL not available, Status=%r\n", Status));
-      return FALSE;
-    }
-  }
-
-  //
-  // Use the cached RNG protocol
-  //
-  Status = mCachedRngProtocol->GetRNG (mCachedRngProtocol, NULL, sizeof (UINT64), (UINT8 *)Rand);
-
+  Status = mRngProtocol->GetRNG (mRngProtocol, NULL, sizeof (UINT64), (UINT8 *)Rand);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "LazyPlatformGetRandomNumber64: GetRNG failed, Status=%r\n", Status));
+    DEBUG ((DEBUG_ERROR, "PlatformGetRandomNumber64: GetRNG failed, Status=%r\n", Status));
     return FALSE;
   }
 
@@ -120,17 +90,14 @@ InstallSharedDependencies (
   //
   // Set version information for compatibility checking
   //
-  OneCryptoDepends->Major        = ONE_CRYPTO_DEPENDENCIES_VERSION_MAJOR;
-  OneCryptoDepends->Minor        = ONE_CRYPTO_DEPENDENCIES_VERSION_MINOR;
-  OneCryptoDepends->Reserved     = 0;
-  OneCryptoDepends->AllocatePool = AllocatePool;
-  OneCryptoDepends->FreePool     = FreePool;
-  OneCryptoDepends->DebugPrint   = DebugPrint;
-  OneCryptoDepends->GetTime      = gRT->GetTime;
-  //
-  // Use lazy RNG initialization - will try to locate RNG protocol on first use
-  //
-  OneCryptoDepends->GetRandomNumber64 = LazyPlatformGetRandomNumber64;
+  OneCryptoDepends->Major             = ONE_CRYPTO_DEPENDENCIES_VERSION_MAJOR;
+  OneCryptoDepends->Minor             = ONE_CRYPTO_DEPENDENCIES_VERSION_MINOR;
+  OneCryptoDepends->Reserved          = 0;
+  OneCryptoDepends->AllocatePool      = AllocatePool;
+  OneCryptoDepends->FreePool          = FreePool;
+  OneCryptoDepends->DebugPrint        = DebugPrint;
+  OneCryptoDepends->GetTime           = gRT->GetTime;
+  OneCryptoDepends->GetRandomNumber64 = PlatformGetRandomNumber64;
   //
   // This doesn't appear to be needed since sleep is only used in
   // HTTP / QUIC / CMP - none of which are used by UEFI firmware.
@@ -275,6 +242,12 @@ DxeEntryPoint (
   // This must match the INF for OneCryptoBin
   //
   EFI_GUID  OneCryptoBinGuid = ONE_CRYPTO_BINARY_GUID;
+
+  Status = gBS->LocateProtocol (&gEfiRngProtocolGuid, NULL, (VOID **)&mRngProtocol);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "OneCryptoLoaderDxe: Failed to locate EFI_RNG_PROTOCOL: %r\n", Status));
+    return Status;
+  }
 
   DEBUG ((DEBUG_INFO, "OneCryptoLoaderDxe: Setting up shared dependencies\n"));
 

@@ -38,7 +38,8 @@ it locates whichever one is present in the firmware volume.
 On X64 there is no separate DXE Bin driver. The DXE Loader reuses the
 platform's `MM_STANDALONE` binary directly:
 
-1. `OneCryptoLoaderDxe` calls `GetSectionFromAnyFv()` with
+1. `OneCryptoLoaderDxe` has a `[Depex]` on `gEfiRngProtocolGuid`; it locates
+   `EFI_RNG_PROTOCOL` at entry, then calls `GetSectionFromAnyFv()` with
    `ONE_CRYPTO_BINARY_GUID` to locate the MM Bin PE32 image (either
    `OneCryptoBinStandaloneMm` or `OneCryptoBinSupvMm`, whichever the platform
    included).
@@ -55,9 +56,13 @@ Both StandaloneMm and SupvMm follow the same two-driver pattern:
 
 1. The Bin module is dispatched by the MM environment. Its entry point installs
    `gOneCryptoPrivateProtocolGuid` with a `CryptoEntry` constructor.
-2. The Loader has a `[Depex]` on `gOneCryptoPrivateProtocolGuid`. It locates
-   the private protocol, calls the constructor with injected dependencies, and
-   installs the public `gOneCryptoProtocolGuid`.
+2. The Loader has a `[Depex]` on `gOneCryptoPrivateProtocolGuid` AND
+   `gEfiRngProtocolGuid` (MM protocol database). It locates both, calls the
+   constructor with injected dependencies, and installs the public
+   `gOneCryptoProtocolGuid`.
+
+The MM Bin does not depend on RNG: it only publishes the constructor, and
+entropy is supplied later by the Loader through `ONE_CRYPTO_DEPENDENCIES`.
 
 ## AARCH64
 
@@ -81,7 +86,8 @@ AARCH64 supports three modes:
 #### Single-copy mode
 
 With no DXE Bin, `OneCryptoLoaderDxeFromMm` pulls the image from the MM provider
-over `EFI_MM_COMMUNICATION2_PROTOCOL`:
+over `EFI_MM_COMMUNICATION2_PROTOCOL`. Its `[Depex]` is
+`gEfiMmCommunication2ProtocolGuid AND gEfiRngProtocolGuid`:
 
 1. Loader queries total image size and **serve format** via
    `gOneCryptoImageProviderGuid`.
@@ -109,10 +115,12 @@ which has ample heap to expand it.
 These modes ship a dedicated `OneCryptoBinDxe` (`DXE_DRIVER`) in the normal-world
 FV:
 
-1. `OneCryptoBinDxe` is dispatched by DXE. Its library constructors have
-    already run.
-2. Its entry point populates `ONE_CRYPTO_DEPENDENCIES` from DXE services, calls
-    `NoSetupCryptoEntry`, and installs `gOneCryptoProtocolGuid` itself.
+1. `OneCryptoBinDxe` has a `[Depex]` on `gEfiRngProtocolGuid`, so it is
+    dispatched by DXE only after the platform installs `EFI_RNG_PROTOCOL`. Its
+    library constructors have already run.
+2. Its entry point locates `EFI_RNG_PROTOCOL`, populates
+    `ONE_CRYPTO_DEPENDENCIES` from DXE services, calls `NoSetupCryptoEntry`,
+    and installs `gOneCryptoProtocolGuid` itself.
 
 No separate DXE loader, private protocol, or PE/COFF export parsing is needed.
 DXE-only mode ships only this driver; dual-copy adds the MM Bin and Loader.
