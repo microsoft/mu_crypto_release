@@ -172,6 +172,7 @@ class SbomInserterTests(unittest.TestCase):
                     "EFI_NAME": efi.name,
                     "VERSION": "2.0.0",
                     "TOOL_CHAIN_TAG": "CLANGPDB",
+                    "NON_ACCEL": "TRUE" if channel == "stable" else None,
                     "OPENSSL_SOURCE_REPOSITORY": override,
                     "RELEASE_CHANNEL": channel,
                     "RELEASE_TAG": "v2.0.0-OneCrypto-PQC-Beta5",
@@ -226,6 +227,8 @@ class SbomInserterTests(unittest.TestCase):
                                  "explicit build argument" if override else "configured origin")
                 self.assertEqual(properties["onecrypto:source:revision"], "actual-git-sha")
                 self.assertEqual(properties["onecrypto:build:target"], "RELEASE")
+                self.assertEqual(properties["onecrypto:build:variant"],
+                                 "non-accelerated" if channel == "stable" else "accelerated")
                 for values in (properties, openssl_properties):
                     self.assertEqual(values["onecrypto:source:tracked-changes"], "true" if override else "false")
                 if origin == "NOASSERTION":
@@ -268,6 +271,14 @@ class SbomInserterTests(unittest.TestCase):
                     self.assertNotIn("modified", component)
                     for reference in component.get("externalReferences", []):
                         self.assertNotIn("hashes", reference)
+
+    def test_build_variant_follows_dsc_non_accel_define(self):
+        for value, variant in (
+            (None, "accelerated"), ("", "accelerated"), ("FALSE", "accelerated"), ("0", "accelerated"),
+            ("TRUE", "non-accelerated"), ("true", "non-accelerated"), (" 1 ", "non-accelerated"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(SbomInserter.get_build_variant(value), variant)
 
     def test_packaging_selects_cyclonedx_sidecars_for_each_binary(self):
         for arch in ("IA32", "X64", "AARCH64"):
